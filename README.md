@@ -167,6 +167,12 @@ open build/Build/Products/Release/FoxyLock.app
 
 Or open `FoxyLock.xcodeproj` and press ⌘R. See [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout and conventions, and [SECURITY.md](SECURITY.md) to report a vulnerability.
 
+### Making a release
+
+`scripts/release.sh` builds FoxyLock for Apple silicon and Intel, signs it, and packs the DMG, the ZIP and their SHA-256 checksums into `build/release`.
+
+It signs with a self-signed certificate, so no Apple developer account is needed. Run `scripts/create-signing-identity.sh` once on the Mac that makes releases. It keeps the certificate in `~/Library/Keychains/FoxyLock-Signing.keychain-db` and saves that keychain's password in your login keychain as *FoxyLock Signing Keychain*. Back both up, and never make a new certificate: releases signed with another one ask everyone for Accessibility again.
+
 ## Author
 
 FoxyLock is made by **[OneAboveAll1964](https://github.com/OneAboveAll1964)**.
