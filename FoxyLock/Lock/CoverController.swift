@@ -14,6 +14,13 @@ import SwiftUI
 final class CoverController {
     static let shared = CoverController()
 
+    /// An app's answer about the windows it has open.
+    private struct Listing {
+        let windows: [WindowActions.ListedWindow]
+        /// When FoxyLock asked.
+        let askedAt: Date
+    }
+
     private final class Cover {
         let bundleID: String
         let panel: CoverPanel
@@ -42,6 +49,11 @@ final class CoverController {
         var dragElement: AXUIElement?
         /// The frame to go back to when zoomed again.
         var unzoomedFrame: CGRect?
+        /// The cover has been over its window on this Space, so Accessibility
+        /// lists the window while it's open, also while its app is hidden.
+        var sharesSpace = false
+        /// When Accessibility stopped listing its window.
+        var unlistedSince: Date?
 
         init(bundleID: String, panel: CoverPanel, layout: CoverLayout, background: CoverBackgroundView) {
             self.bundleID = bundleID
@@ -96,6 +108,12 @@ final class CoverController {
     /// Until when an app's windows are expected on screen: it just launched, or
     /// is showing itself again. Until then its placeholder lock screens wait for them.
     private var windowsExpectedUntil: [String: Date] = [:]
+    /// Apps that didn't answer Accessibility, left alone for a moment.
+    private var accessibilityQuietUntil: [String: Date] = [:]
+    /// What each app last said, through Accessibility, about its open windows.
+    private var listings: [String: Listing] = [:]
+    /// When FoxyLock asked an app it hasn't heard back from yet.
+    private var listingAskedAt: [String: Date] = [:]
     /// Apps take a moment to notice they're no longer in front; hiding one
     /// sooner makes it bring another app forward.
     private static let settleDelay: TimeInterval = 0.3
@@ -238,6 +256,9 @@ final class CoverController {
         activatedAt = activatedAt.filter { locked.contains($0.key) }
         deactivatedAt = deactivatedAt.filter { locked.contains($0.key) }
         windowsExpectedUntil = windowsExpectedUntil.filter { locked.contains($0.key) }
+        accessibilityQuietUntil = accessibilityQuietUntil.filter { $0.value > Date() }
+        listings = listings.filter { locked.contains($0.key) }
+        listingAskedAt = listingAskedAt.filter { locked.contains($0.key) }
         rehides = rehides.filter { locked.contains($0.key) }
         hiddenForOverview.formIntersection(locked)
         restoringFromOverview = restoringFromOverview.filter { locked.contains($0.key) }
@@ -356,6 +377,7 @@ final class CoverController {
     private func place(_ cover: Cover, over window: TrackedWindow, raised: Bool) {
         let panel = cover.panel
         let now = Date()
+        cover.sharesSpace = true
         if cover.isDragging { return }
         defer {
             lookUpButtons(of: cover, over: window)
@@ -485,6 +507,8 @@ final class CoverController {
     private func makeDormant(_ cover: Cover) {
         guard !cover.isDormant else { return }
         cover.isDormant = true
+        cover.sharesSpace = false
+        cover.unlistedSince = nil
         cover.panel.orderOut(nil)
     }
 
@@ -700,6 +724,83 @@ final class CoverController {
         for (windowID, cover) in standIns where !existing.contains(windowID) {
             remove(cover, animated: true)
         }
+        // The app at its lock screen has its own check, which keeps the keyboard on a lock screen.
+        for id in ids where id != focusedApp {
+            unlistedWindows(of: id, among: standIns.filter { $0.value.bundleID == id && existing.contains($0.key) }, now: now)
+                .forEach { remove($0, animated: true) }
+        }
+    }
+
+    /// The covers whose windows a hidden app has closed or minimized while
+    /// the window server still lists them: apps can keep a closed window for
+    /// later. Accessibility knows, but can leave out windows on other Spaces,
+    /// so only covers known to share their window's Space count.
+    private func unlistedWindows(of id: String, among list: [CGWindowID: Cover], now: Date) -> [Cover] {
+        let candidates = list.filter { !$0.value.isDormant && $0.value.panel.isVisible && $0.value.panel.isOnActiveSpace }
+        guard !candidates.isEmpty else { return [] }
+        askForWindows(of: id, now: now)
+        guard let listing = listings[id] else { return [] }
+        var gone: [Cover] = []
+        for (windowID, cover) in candidates {
+            let bounds = ScreenGeometry.windowServerFrame(fromAppKit: cover.panel.frame)
+            let isListed = listing.windows.contains { window in
+                if let listedID = window.id { return listedID == windowID }
+                return window.frame.map { ScreenGeometry.nearlyEqual($0, bounds, tolerance: 2) } ?? true
+            }
+            if isListed {
+                cover.sharesSpace = true
+                cover.unlistedSince = nil
+                continue
+            }
+            // Only an answer to a question asked since the cover last moved counts.
+            guard cover.sharesSpace, listing.askedAt > cover.lastPlaced else { continue }
+            // Missing from two answers in a row, in case the app was only rebuilding the window.
+            guard let since = cover.unlistedSince else {
+                cover.unlistedSince = listing.askedAt
+                scheduleSync(after: 0.26)
+                continue
+            }
+            if listing.askedAt.timeIntervalSince(since) >= 0.2 {
+                gone.append(cover)
+            } else {
+                scheduleSync(after: 0.26)
+            }
+        }
+        return gone
+    }
+
+    /// Asks the app which windows it has open, off the main thread: an app
+    /// that's busy, such as one coming forward, can take a while to answer,
+    /// and FoxyLock has covers to raise meanwhile. A sync follows the answer.
+    private func askForWindows(of id: String, now: Date) {
+        if let asked = listingAskedAt[id], now.timeIntervalSince(asked) < 2 { return }
+        if let listing = listings[id], now.timeIntervalSince(listing.askedAt) < 0.25 { return }
+        if let until = accessibilityQuietUntil[id], until > now { return }
+        guard WindowActions.isAvailable else { return }
+        let pids = engine.pids(for: id)
+        listingAskedAt[id] = now
+        Task.detached(priority: .userInitiated) { [self] in
+            var windows: [WindowActions.ListedWindow]? = []
+            for pid in pids {
+                guard let listed = WindowActions.listedWindows(pid: pid) else {
+                    windows = nil
+                    break
+                }
+                windows?.append(contentsOf: listed)
+            }
+            await windowsListed(windows, of: id, askedAt: now)
+        }
+    }
+
+    private func windowsListed(_ windows: [WindowActions.ListedWindow]?, of id: String, askedAt: Date) {
+        listingAskedAt[id] = nil
+        guard let windows else {
+            // The app didn't answer: ask it again in a moment.
+            accessibilityQuietUntil[id] = Date().addingTimeInterval(3)
+            return
+        }
+        listings[id] = Listing(windows: windows, askedAt: askedAt)
+        sync()
     }
 
     private func hidingChanged(_ keepHidden: Bool) {
@@ -914,6 +1015,7 @@ final class CoverController {
         guard !standIns.isEmpty else { return }
         let existing = tracker.existingWindows(among: Set(standIns.keys))
         let closed = standIns.filter { !existing.contains($0.key) }.map(\.value)
+            + unlistedWindows(of: id, among: standIns.filter { existing.contains($0.key) }, now: Date())
         guard !closed.isEmpty else { return }
         let keyWasClosed = closed.contains { $0.panel.isKeyWindow }
         closed.forEach { remove($0, animated: true) }

@@ -128,7 +128,7 @@ FoxyLock has no updater, by design. Watch this repository's releases to hear abo
 
 | Permission | What it's for | Needed? |
 | --- | --- | --- |
-| Accessibility | Closing, zooming and moving locked windows from their lock screens, and covering a window the instant it opens | Optional |
+| Accessibility | Closing, zooming and moving locked windows from their lock screens, covering a window the instant it opens, and noticing when a hidden locked app closes one | Optional |
 | Notifications | Alerts about failed unlock attempts | Optional |
 | Bluetooth | Locking apps when your Apple Watch moves away | Optional |
 | Screen Recording | FoxyLock reads where windows are, never what's in them | Never |

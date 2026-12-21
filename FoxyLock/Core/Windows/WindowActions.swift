@@ -4,7 +4,7 @@ import ApplicationServices
 /// Finds, closes, moves and resizes other apps' windows through Accessibility.
 enum WindowActions {
     /// Whether FoxyLock may manage other apps' windows.
-    static var isAvailable: Bool { AXIsProcessTrusted() }
+    nonisolated static var isAvailable: Bool { AXIsProcessTrusted() }
 
     /// The Accessibility element of the window of `pid` with these bounds
     /// (window server coordinates). Works while the app is hidden too.
@@ -23,8 +23,47 @@ enum WindowActions {
         return best?.element
     }
 
+    /// A window that shows when its app comes forward: open, and not minimized.
+    nonisolated struct ListedWindow: Sendable {
+        let id: CGWindowID?
+        let frame: CGRect?
+    }
+
+    /// The windows of `pid` that show when the app comes forward, also while
+    /// it's hidden. An app can keep a window it closed, which the window
+    /// server still lists; Accessibility doesn't. `nil` when it can't tell.
+    /// Ask off the main thread: an app that's busy can take a while to answer.
+    nonisolated static func listedWindows(pid: pid_t) -> [ListedWindow]? {
+        guard isAvailable else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        guard let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
+        return windows.compactMap { window in
+            AXUIElementSetMessagingTimeout(window, 0.15)
+            if (value(window, kAXMinimizedAttribute) as? Bool) == true { return nil }
+            return ListedWindow(id: windowID(of: window), frame: frame(of: window))
+        }
+    }
+
+    /// The window server's number for the window.
+    nonisolated static func windowID(of element: AXUIElement) -> CGWindowID? {
+        guard let getWindow else { return nil }
+        var id: CGWindowID = 0
+        return getWindow(element, &id) == .success && id != 0 ? id : nil
+    }
+
+    private typealias GetWindow = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+
+    /// macOS's own lookup from a window's Accessibility element to its number,
+    /// which it has had for years but doesn't publish.
+    private nonisolated static let getWindow: GetWindow? = {
+        guard let handle = dlopen(nil, RTLD_NOW),
+              let symbol = dlsym(handle, "_AXUIElementGetWindow") else { return nil }
+        return unsafeBitCast(symbol, to: GetWindow.self)
+    }()
+
     /// The window's frame in window server coordinates.
-    static func frame(of element: AXUIElement) -> CGRect? {
+    nonisolated static func frame(of element: AXUIElement) -> CGRect? {
         guard let position = axValue(element, kAXPositionAttribute),
               let size = axValue(element, kAXSizeAttribute) else { return nil }
         var origin = CGPoint.zero
@@ -76,13 +115,13 @@ enum WindowActions {
         move(element, to: frame.origin)
     }
 
-    private static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+    private nonisolated static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
         var result: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &result) == .success else { return nil }
         return result
     }
 
-    private static func axValue(_ element: AXUIElement, _ attribute: String) -> AXValue? {
+    private nonisolated static func axValue(_ element: AXUIElement, _ attribute: String) -> AXValue? {
         guard let result = value(element, attribute), CFGetTypeID(result) == AXValueGetTypeID() else { return nil }
         return (result as! AXValue)
     }
