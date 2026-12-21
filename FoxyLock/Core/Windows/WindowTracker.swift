@@ -44,6 +44,7 @@ final class WindowTracker {
 
     private var watched: Set<pid_t> = []
     private var intensive = false
+    private var attentive = false
     private var burstUntil = Date.distantPast
     private var timer: Timer?
     private var currentInterval: TimeInterval = 0
@@ -87,6 +88,14 @@ final class WindowTracker {
             updateAXObservers()
             refresh()
         }
+        reschedule()
+    }
+
+    /// Polls a little faster while closing an unlocked app's windows would lock
+    /// it, so the lock doesn't wait for the next look at the window list.
+    func setAttentive(_ on: Bool) {
+        guard on != attentive else { return }
+        attentive = on
         reschedule()
     }
 
@@ -166,6 +175,7 @@ final class WindowTracker {
         if watched.isEmpty { return 0 }
         if Date() < burstUntil { return 1.0 / 120.0 }
         if intensive { return 0.1 }
+        if attentive { return 0.25 }
         return 0.5
     }
 
