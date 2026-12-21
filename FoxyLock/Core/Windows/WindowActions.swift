@@ -8,7 +8,7 @@ enum WindowActions {
 
     /// The Accessibility element of the window of `pid` with these bounds
     /// (window server coordinates). Works while the app is hidden too.
-    static func element(pid: pid_t, bounds: CGRect) -> AXUIElement? {
+    nonisolated static func element(pid: pid_t, bounds: CGRect) -> AXUIElement? {
         guard isAvailable else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
@@ -72,18 +72,36 @@ enum WindowActions {
         return CGRect(origin: origin, size: extent)
     }
 
+    /// What a lock screen needs to draw its window's buttons where the window has them.
+    nonisolated struct ButtonLayout: Sendable {
+        /// Where the close button is, from the window's top-left corner.
+        let closeOffset: CGPoint?
+        let canClose: Bool
+        let canZoom: Bool
+    }
+
+    /// The buttons of the window of `pid` with these bounds, drawn `buttonSize`
+    /// points wide. Ask off the main thread: an app that's busy, such as one
+    /// opening a window, can take a while to answer.
+    nonisolated static func buttonLayout(pid: pid_t, bounds: CGRect, buttonSize: CGFloat) -> ButtonLayout? {
+        guard let element = element(pid: pid, bounds: bounds) else { return nil }
+        let states = buttonStates(of: element)
+        return ButtonLayout(closeOffset: closeButtonOffset(of: element, buttonSize: buttonSize),
+                            canClose: states.close, canZoom: states.zoom)
+    }
+
     /// Where the window's close button is, from the window's top-left corner.
-    static func closeButtonOffset(of element: AXUIElement) -> CGPoint? {
+    private nonisolated static func closeButtonOffset(of element: AXUIElement, buttonSize: CGFloat) -> CGPoint? {
         guard let windowFrame = frame(of: element), let button = child(element, kAXCloseButtonAttribute),
               let buttonFrame = frame(of: button) else { return nil }
         // The button's Accessibility frame has a little padding around the drawn button.
-        let inset = max(0, (buttonFrame.width - WindowControlsView.buttonSize) / 2)
+        let inset = max(0, (buttonFrame.width - buttonSize) / 2)
         return CGPoint(x: buttonFrame.minX - windowFrame.minX + inset, y: buttonFrame.minY - windowFrame.minY + inset)
     }
 
     /// Whether the window's close and zoom buttons work, as macOS shows them.
     /// Some apps don't list their buttons while hidden; those count as working.
-    static func buttonStates(of element: AXUIElement) -> (close: Bool, zoom: Bool) {
+    private nonisolated static func buttonStates(of element: AXUIElement) -> (close: Bool, zoom: Bool) {
         func enabled(_ attribute: String) -> Bool {
             guard let button = child(element, attribute) else { return true }
             return (value(button, kAXEnabledAttribute) as? Bool) ?? true
@@ -126,7 +144,7 @@ enum WindowActions {
         return (result as! AXValue)
     }
 
-    private static func child(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+    private nonisolated static func child(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
         guard let result = value(element, attribute), CFGetTypeID(result) == AXUIElementGetTypeID() else { return nil }
         return (result as! AXUIElement)
     }

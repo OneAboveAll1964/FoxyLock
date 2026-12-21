@@ -1429,14 +1429,26 @@ final class CoverController {
     /// How much of the top of a lock screen can be dragged, like a title bar.
     private static let titleBarHeight: CGFloat = 52
 
-    /// Looks up, once, where the window's own buttons are.
+    /// Looks up, once, where the window's own buttons are. The app is asked off
+    /// the main thread, and the lock screen's buttons move there once it answers.
     private func lookUpButtons(of cover: Cover, over window: TrackedWindow) {
         guard !cover.lookedUpButtons, store.settings.showWindowControls, WindowActions.isAvailable else { return }
         cover.lookedUpButtons = true
-        guard let element = WindowActions.element(pid: window.pid, bounds: window.bounds) else { return }
-        cover.buttonOffset = WindowActions.closeButtonOffset(of: element)
-        let states = WindowActions.buttonStates(of: element)
-        cover.controls?.setEnabled(close: states.close, zoom: states.zoom)
+        let pid = window.pid
+        let bounds = window.bounds
+        let windowID = window.id
+        let buttonSize = WindowControlsView.buttonSize
+        Task.detached(priority: .userInitiated) { [self] in
+            guard let layout = WindowActions.buttonLayout(pid: pid, bounds: bounds, buttonSize: buttonSize) else { return }
+            await buttonsFound(layout, over: windowID)
+        }
+    }
+
+    private func buttonsFound(_ layout: WindowActions.ButtonLayout, over windowID: CGWindowID) {
+        guard let cover = covers[windowID], !cover.isRemoving else { return }
+        cover.buttonOffset = layout.closeOffset
+        cover.controls?.setEnabled(close: layout.canClose, zoom: layout.canZoom)
+        updateControls(cover)
     }
 
     /// The window under a lock screen, through Accessibility.
