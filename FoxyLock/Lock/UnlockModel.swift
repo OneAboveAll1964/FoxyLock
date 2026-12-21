@@ -12,6 +12,10 @@ final class UnlockModel: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var isChecking = false
     @Published private(set) var isPrompting = false
+    /// When the last Touch ID prompt closed.
+    private(set) var promptEndedAt: Date?
+    /// Whether you closed it yourself, with Cancel or Use Password.
+    private(set) var promptEndedByUser = false
     /// Bumped on every failed attempt; drives the shake animation.
     @Published private(set) var failureCount = 0
     /// Bumped to move keyboard focus into the password field.
@@ -53,6 +57,12 @@ final class UnlockModel: ObservableObject {
     /// Shows the Touch ID or Apple Watch prompt.
     func unlockWithBiometrics(automatic: Bool = false) {
         guard !isPrompting, !isChecking else { return }
+        // You just closed the prompt: it doesn't open again by itself as the
+        // lock screen takes the front back.
+        if automatic, promptEndedByUser, let ended = promptEndedAt, Date().timeIntervalSince(ended) < 2 {
+            requestPasswordFocus()
+            return
+        }
         guard showsBiometricButton else {
             if !automatic { requestPasswordFocus() }
             return
@@ -68,6 +78,8 @@ final class UnlockModel: ObservableObject {
             guard let self else { return }
             let outcome = await self.authenticator.evaluateBiometrics(reason: "unlock \(self.appName)")
             self.isPrompting = false
+            self.promptEndedAt = Date()
+            self.promptEndedByUser = outcome == .cancelled || outcome == .fallback
             self.handle(outcome, automatic: automatic)
         }
     }
