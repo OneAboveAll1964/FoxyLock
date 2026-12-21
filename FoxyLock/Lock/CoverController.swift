@@ -566,6 +566,10 @@ final class CoverController {
     /// FoxyLock is in front.
     private func parkApps(now: Date) {
         guard !overviewIsOpen else { return }
+        // Hiding the app you left for Settings or FoxyLock's menu makes macOS
+        // give the front to yet another app: it waits until you leave them.
+        // Mission Control still hides it while the overview is open.
+        if NSApp.isActive && focusedApp == nil { return }
         for id in engine.lockedRunningIDs where !unparkable.contains(id) && keepsHidden(id) {
             let showing = engine.runningApplications(for: id).filter { !$0.isHidden }
             guard !showing.isEmpty else { continue }
