@@ -38,3 +38,46 @@ final class AccessibilityStatus: ObservableObject {
         self.timer = timer
     }
 }
+
+/// Asks macOS for Accessibility access.
+///
+/// Each build of FoxyLock is signed on its own, so after an update System
+/// Settings can still list FoxyLock as switched on while macOS doesn't count
+/// that for the new build. Asking clears that leftover entry first, so macOS
+/// asks afresh and the switch you turn on is the one that counts.
+enum AccessibilityAccess {
+    private static var asked = false
+
+    /// The first time, clears FoxyLock's entry and lets macOS ask; after that,
+    /// opens the Accessibility list in System Settings.
+    static func request() {
+        guard !AXIsProcessTrusted() else { return }
+        if asked {
+            SystemSettingsLink.accessibility()
+            return
+        }
+        asked = true
+        let bundleID = Bundle.main.bundleIdentifier ?? "io.github.OneAboveAll1964.FoxyLock"
+        Task {
+            await Task.detached(priority: .userInitiated) { resetEntry(for: bundleID) }.value
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+        }
+    }
+
+    /// Removes FoxyLock's entry from the Accessibility list with Apple's tccutil.
+    private nonisolated static func resetEntry(for bundleID: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "Accessibility", bundleID]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+            Log.app.info("Cleared FoxyLock's Accessibility entry (tccutil exit \(process.terminationStatus, privacy: .public))")
+        } catch {
+            Log.app.error("Couldn't clear FoxyLock's Accessibility entry: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+}

@@ -48,6 +48,10 @@ struct AboutPane: View {
                 }
             } header: {
                 Text("Permissions")
+            } footer: {
+                if !accessibility.isTrusted {
+                    Text("Already switched on in System Settings? After an update, macOS needs FoxyLock allowed again: click Allow, then switch FoxyLock on. If it still shows Allow, remove FoxyLock from that list with the − button and click Allow again.")
+                }
             }
 
             Section {
@@ -91,23 +95,5 @@ private struct PrivacyRow: View {
             }
         }
         .padding(.vertical, 2)
-    }
-}
-
-/// Asks macOS for Accessibility access, which shows its own prompt.
-enum AccessibilityAccess {
-    private static var asked = false
-
-    /// The first time, macOS shows its own prompt; after that, opens the
-    /// Accessibility list in System Settings.
-    static func request() {
-        guard !AXIsProcessTrusted() else { return }
-        if asked {
-            SystemSettingsLink.accessibility()
-            return
-        }
-        asked = true
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
     }
 }
