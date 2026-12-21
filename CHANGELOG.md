@@ -16,6 +16,7 @@ All notable changes to FoxyLock are listed here. FoxyLock follows [Semantic Vers
 - Switching to a locked app, or opening App Exposé or Mission Control over it, no longer shows its window for a split second above its lock screen.
 - Clicking a locked app's Dock icon in Mission Control hides the app again at once, so at most a few frames of its window show as Mission Control closes.
 - Reopening a locked app with Accessibility on no longer shows its first window before its lock screen.
+- A thin band of a locked app's new window no longer shows around its lock screen while the window opens.
 - The window buttons in Settings no longer move between panes with and without toolbar buttons.
 - FoxyLock notices the moment you allow Accessibility and starts using it, with no restart.
 - After an update, FoxyLock could keep showing Allow for Accessibility while System Settings showed it switched on. Clicking Allow now clears the old entry, so macOS asks again.
