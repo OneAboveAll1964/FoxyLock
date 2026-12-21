@@ -2,6 +2,24 @@
 
 All notable changes to FoxyLock are listed here. FoxyLock follows [Semantic Versioning](https://semver.org).
 
+## [1.0.2] - 2026-12-21
+
+### Added
+
+- Back and Forward buttons in Settings, as in System Settings, also with ⌘[ and ⌘].
+
+### Fixed
+
+- Closing a locked app's last window, such as WhatsApp's, no longer brings its lock screen back a moment later or over the app you switch to. An app that locks with nothing on screen steps aside instead.
+- A lock screen whose window closes, from its close button, ⌘W or the app itself, goes away and gives the front back to the app you were using. Some apps keep a closed window in memory; for those FoxyLock needs Accessibility to notice. Quitting with ⌘Q or hiding with ⌘H from a lock screen does the same.
+- Opening a locked app from the Dock and leaving it at once no longer leaves its lock screen over the app you went to.
+- Switching to a locked app, or opening App Exposé or Mission Control over it, no longer shows its window for a split second above its lock screen.
+- Clicking a locked app's Dock icon in Mission Control hides the app again at once, so at most a few frames of its window show as Mission Control closes.
+- Reopening a locked app with Accessibility on no longer shows its first window before its lock screen.
+- The window buttons in Settings no longer move between panes with and without toolbar buttons.
+- FoxyLock notices the moment you allow Accessibility and starts using it, with no restart.
+- After an update, FoxyLock could keep showing Allow for Accessibility while System Settings showed it switched on. Clicking Allow now clears the old entry, so macOS asks again.
+
 ## [1.0.1] - 2026-12-21
 
 ### Fixed
@@ -51,5 +69,6 @@ The first release.
 
 - Settings in the style of System Settings, a lock screen with a Frosted, Dark or Solid background, and a native icon for macOS 26 and later.
 
+[1.0.2]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.2
 [1.0.1]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.1
 [1.0.0]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.0
