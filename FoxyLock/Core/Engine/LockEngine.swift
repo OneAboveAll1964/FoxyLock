@@ -445,6 +445,10 @@ final class LockEngine: ObservableObject {
     /// still exist may only be hidden, minimized or on another Space, so those
     /// get a moment to tell.
     private func windowsMayHaveClosed(_ id: String, now: Date = Date()) {
+        guard windowsGoneAt[id] != nil, sessions[id] != nil else { return }
+        // The last poll can be up to half a second old: a window the app opened
+        // since then means it swapped windows rather than closed them.
+        WindowTracker.shared.refresh()
         guard let gone = windowsGoneAt[id], sessions[id] != nil else { return }
         guard store.rules(for: id).whenWindowsClosed, !isHidden(id) else {
             windowsGoneAt[id] = nil
