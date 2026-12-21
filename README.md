@@ -115,7 +115,7 @@ On a lock screen, ⌘W closes the window, ⌘H and ⌘M hide the app, and ⌘Q q
 
 ## Install
 
-1. Download **FoxyLock-1.0.0.dmg** from the [latest release](https://github.com/OneAboveAll1964/FoxyLock/releases/latest).
+1. Download the **FoxyLock** `.dmg` from the [latest release](https://github.com/OneAboveAll1964/FoxyLock/releases/latest).
 2. Open it and drag **FoxyLock** to **Applications**.
 3. Open FoxyLock. It isn't notarized by Apple, so the first time macOS says it can't check it. Open **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
 4. The welcome window helps you choose the apps to lock and how to unlock them.
