@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to FoxyLock are listed here. FoxyLock follows [Semantic Versioning](https://semver.org).
+
+## [1.0.0] - 2026-12-21
+
+The first release.
+
+### Locking
+
+- Lock screens cover only a locked app's windows and follow them as they move, resize, change Spaces or go full screen. The rest of the screen stays usable.
+- Three lock styles, for all apps or per app: Cover Windows, Hide App and Cover Screen.
+- Locked apps are kept hidden in the background, so Mission Control, App Exposé, window previews and screen sharing show only their lock screens.
+- Lock screens have real window buttons: close, hide or zoom a locked window, drag it by its top edge, and quit the app with ⌘Q.
+- Open and Save dialogs, Quick Look and other windows a locked app shows through a helper are covered too.
+- An app asks again after you quit and reopen it, and after FoxyLock restarts.
+
+### Locking again
+
+- After you switch to another app, at once or after a delay.
+- After the Mac is inactive for a while, 5 minutes by default.
+- After an unlock time limit, when the app's windows close, when it's hidden, on sleep, screen lock or user switching, and when your Apple Watch moves away.
+- Rules can be shared by all apps or set per app.
+- An app that stays locked can be quit automatically, so its notifications stop too.
+
+### Unlocking
+
+- Touch ID, Apple Watch, your Mac login password or a separate FoxyLock password, which is kept only as a salted hash.
+- Touch ID can start as soon as a locked app comes forward, and one unlock can open every locked app.
+- Repeated wrong passwords add a growing wait, with optional alerts and an activity log.
+
+### Shortcuts and menu
+
+- Global shortcuts: Lock All Apps (⌃⌥⌘L), Lock the App in Front, Pause or Resume Protection, Show the FoxyLock Menu and Open FoxyLock Settings.
+- A menu bar menu with each protected app's state, quick locking and pausing for a set time.
+
+### Privacy and safety
+
+- Works fully offline: no network connections, updater, analytics, accounts or package dependencies.
+- Needs no Screen Recording access. Accessibility is optional.
+- Opening settings, pausing protection and quitting FoxyLock can ask for authentication.
+- System tools such as Terminal, Activity Monitor and System Settings can never be locked, so you can't lock yourself out.
+
+### Design
+
+- Settings in the style of System Settings, a lock screen with a Frosted, Dark or Solid background, and a native icon for macOS 26 and later.
+
+[1.0.0]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.0
