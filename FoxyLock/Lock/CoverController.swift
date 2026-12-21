@@ -292,8 +292,6 @@ final class CoverController {
             }
         }
 
-        let watched = Set(engine.runningPIDs.values.flatMap { $0 })
-        tracker.configure(watching: watched, intensive: !locked.isEmpty)
         // A locked app that just launched gets its lock screen before its first
         // window. One that locked for another reason, such as its last window
         // closing, has no window coming.
@@ -305,6 +303,9 @@ final class CoverController {
             }
         }
         knownLocked = locked
+
+        let watched = Set(engine.runningPIDs.values.flatMap { $0 })
+        tracker.configure(watching: watched, intensive: !locked.isEmpty)
         if overviewIsOpen { hideLockedAppsForOverview(skipping: [frontmostID, focusedApp]) }
 
         // An app that locks while you're using it gets the lock screen at once,
@@ -873,6 +874,7 @@ final class CoverController {
             list.append(cover)
         }
         placeholders[id] = list
+        showNow()
         tracker.burst(2)
         scheduleSync(after: 2.05)
     }

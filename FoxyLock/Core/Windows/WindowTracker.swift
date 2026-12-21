@@ -48,6 +48,11 @@ final class WindowTracker {
     private var timer: Timer?
     private var currentInterval: TimeInterval = 0
     private var axObservers: [pid_t: AXObserver] = [:]
+    /// Apps whose observers are being registered, off the main thread.
+    private var pendingAXObservers: Set<pid_t> = []
+    /// How often registering an app's observers found it not answering yet.
+    private var axObserverAttempts: [pid_t: Int] = [:]
+    private let axQueue = DispatchQueue(label: "io.github.OneAboveAll1964.FoxyLock.observers", qos: .userInitiated)
     private var notificationTokens: [NSObjectProtocol] = []
     private let ownPID = ProcessInfo.processInfo.processIdentifier
     /// The app each helper process works for, 0 when it works for none.
@@ -290,17 +295,46 @@ final class WindowTracker {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
             axObservers[pid] = nil
         }
+        axObserverAttempts = axObserverAttempts.filter { watched.contains($0.key) }
         guard Self.hasAccessibilityAccess else { return }
-        for pid in watched where axObservers[pid] == nil {
-            var observer: AXObserver?
-            guard AXObserverCreate(pid, windowTrackerAXCallback, &observer) == .success, let observer else { continue }
-            let element = AXUIElementCreateApplication(pid)
-            for name in Self.axNotifications {
-                AXObserverAddNotification(observer, element, name as CFString, nil)
+        for pid in watched where axObservers[pid] == nil && !pendingAXObservers.contains(pid) {
+            var created: AXObserver?
+            guard AXObserverCreate(pid, windowTrackerAXCallback, &created) == .success, let created else { continue }
+            pendingAXObservers.insert(pid)
+            let observer = SendableObserver(value: created)
+            let names = Self.axNotifications
+            // Each registration waits for the app to answer, and an app that's
+            // still launching takes a while: meanwhile the main thread has its
+            // lock screen to put up.
+            axQueue.async {
+                let element = AXUIElementCreateApplication(pid)
+                AXUIElementSetMessagingTimeout(element, 2)
+                let answered = names
+                    .map { AXObserverAddNotification(observer.value, element, $0 as CFString, nil) }
+                    .contains { $0 == .success || $0 == .notificationAlreadyRegistered }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { WindowTracker.shared.observerRegistered(observer, pid: pid, answered: answered) }
+                }
             }
-            CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
-            axObservers[pid] = observer
         }
+    }
+
+    private func observerRegistered(_ observer: SendableObserver, pid: pid_t, answered: Bool) {
+        pendingAXObservers.remove(pid)
+        guard watched.contains(pid), Self.hasAccessibilityAccess, axObservers[pid] == nil else { return }
+        guard answered else {
+            // Not answering yet: try again in a second, a few times.
+            let attempts = (axObserverAttempts[pid] ?? 0) + 1
+            axObserverAttempts[pid] = attempts
+            if attempts < 5 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    MainActor.assumeIsolated { WindowTracker.shared.updateAXObservers() }
+                }
+            }
+            return
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer.value), .commonModes)
+        axObservers[pid] = observer.value
     }
 
     fileprivate func accessibilityEvent(_ name: String, pid: pid_t) {
@@ -309,6 +343,11 @@ final class WindowTracker {
         }
         burst(0.35)
     }
+}
+
+/// An observer on its way between the main thread and the queue that registers it.
+nonisolated private struct SendableObserver: @unchecked Sendable {
+    let value: AXObserver
 }
 
 private let windowTrackerAXCallback: AXObserverCallback = { _, element, name, _ in
