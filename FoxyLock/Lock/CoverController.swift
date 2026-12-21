@@ -109,6 +109,7 @@ final class CoverController {
     /// When FoxyLock last came to the front, and last hid a locked app.
     private var becameActiveAt = Date.distantPast
     private var lastHideAt = Date.distantPast
+    private var lastUnlockAt = Date.distantPast
     /// When each locked app last stopped being the app in front.
     private var deactivatedAt: [String: Date] = [:]
     /// Until when an app's windows are expected on screen: it just launched, or
@@ -189,9 +190,10 @@ final class CoverController {
         // Any other FoxyLock window (Settings, onboarding) takes over from the lock screen.
         tokens.append(NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
                                                              object: nil, queue: .main) { [weak self] note in
-            let isCover = note.object is CoverPanel
+            let window = note.object as? NSWindow
             MainActor.assumeIsolated {
-                if !isCover { self?.yieldFocus() }
+                guard let window, !(window is CoverPanel) else { return }
+                self?.yieldFocus(to: window)
             }
         })
 
@@ -1146,6 +1148,7 @@ final class CoverController {
         } else {
             models[id]?.requestPasswordFocus()
         }
+        engine.enteredOwnWindow(lockScreenOf: id)
     }
 
     /// Clears the lock screen focus because another app or FoxyLock window came forward.
@@ -1156,12 +1159,17 @@ final class CoverController {
         removeCurtains(animated: true)
     }
 
-    /// Called when a FoxyLock window such as Settings becomes key.
-    func yieldFocus() {
-        guard focusedApp != nil else { return }
+    /// Called when a FoxyLock window such as Settings becomes key: you're
+    /// using FoxyLock now, not the app you came from or a lock screen.
+    private func yieldFocus(to window: NSWindow) {
         frontmostID = nil
         leaveFocus()
         sync()
+        // Not when AppKit gives it the keyboard as a lock screen closes after
+        // an unlock: the app you unlocked is coming forward instead.
+        guard window.isVisible, Date().timeIntervalSince(lastUnlockAt) > 1 else { return }
+        Log.windows.info("\(window.title, privacy: .public) window in front")
+        engine.enteredOwnWindow()
     }
 
     private func coverClicked(_ id: String) {
@@ -1224,6 +1232,7 @@ final class CoverController {
         parked.remove(id)
         putAway.remove(id)
         apps.forEach { if $0.isHidden { $0.unhide() } }
+        lastUnlockAt = Date()
         engine.unlock(id, method: method)
         focusedApp = nil
         if let app = apps.first {
