@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AboutPane: View {
-    @State private var accessibilityGranted = AXIsProcessTrusted()
+    @ObservedObject private var accessibility = AccessibilityStatus.shared
 
     var body: some View {
         Form {
@@ -34,7 +34,7 @@ struct AboutPane: View {
 
             Section {
                 LabeledContent {
-                    if accessibilityGranted {
+                    if accessibility.isTrusted {
                         Label("Allowed", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     } else {
@@ -59,9 +59,7 @@ struct AboutPane: View {
             }
         }
         .formStyle(.grouped)
-        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
-            accessibilityGranted = AXIsProcessTrusted()
-        }
+        .onAppear { accessibility.check() }
     }
 
     static let authorURL = URL(string: "https://github.com/OneAboveAll1964")!

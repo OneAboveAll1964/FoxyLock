@@ -34,7 +34,7 @@ struct AppearancePane: View {
 
             Section {
                 Toggle("Show window buttons", isOn: $store.settings.showWindowControls)
-                if store.settings.showWindowControls && !hasAccessibility {
+                if store.settings.showWindowControls && !accessibility.isTrusted {
                     LabeledContent("Needs Accessibility access") {
                         Button("Allow…") { AccessibilityAccess.request() }
                     }
@@ -44,12 +44,10 @@ struct AppearancePane: View {
             }
         }
         .formStyle(.grouped)
-        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
-            hasAccessibility = AXIsProcessTrusted()
-        }
+        .onAppear { accessibility.check() }
     }
 
-    @State private var hasAccessibility = AXIsProcessTrusted()
+    @ObservedObject private var accessibility = AccessibilityStatus.shared
 
     /// The app shown in the preview: a protected app, WhatsApp first.
     private var sample: (name: String, icon: NSImage) {

@@ -8,6 +8,7 @@ struct OnboardingView: View {
     }
 
     @ObservedObject private var store = SettingsStore.shared
+    @ObservedObject private var accessibility = AccessibilityStatus.shared
     @State private var step: Step = .welcome
     @State private var installed: [InstalledApp] = []
     @State private var chosen: Set<String> = []
@@ -259,7 +260,7 @@ struct OnboardingView: View {
                             .foregroundStyle(.secondary)
                     }
                     LabeledContent {
-                        if AXIsProcessTrusted() {
+                        if accessibility.isTrusted {
                             Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                         } else {
                             Button("Allow…") { AccessibilityAccess.request() }
