@@ -281,7 +281,7 @@ final class CoverController {
         unhiddenAt = unhiddenAt.filter { locked.contains($0.key) }
         hideRequestedAt = hideRequestedAt.filter { locked.contains($0.key) }
         activatedAt = activatedAt.filter { locked.contains($0.key) }
-        deactivatedAt = deactivatedAt.filter { locked.contains($0.key) }
+        deactivatedAt = deactivatedAt.filter { engine.runningPIDs[$0.key] != nil }
         windowsExpectedUntil = windowsExpectedUntil.filter { locked.contains($0.key) }
         accessibilityQuietUntil = accessibilityQuietUntil.filter { $0.value > Date() }
         listings = listings.filter { locked.contains($0.key) }
@@ -977,8 +977,10 @@ final class CoverController {
         }
     }
 
+    /// Also for unlocked apps: one that locks as you switch away is hidden
+    /// only once it has noticed it's in the background.
     private func appDeactivated(_ app: NSRunningApplication) {
-        guard let id = app.bundleIdentifier, engine.isLocked(id) else { return }
+        guard let id = app.bundleIdentifier, engine.runningPIDs[id] != nil else { return }
         deactivatedAt[id] = Date()
         comingForwardSince[id] = nil
     }
