@@ -220,6 +220,8 @@ final class CoverController {
         }
         if let focusedApp, !locked.contains(focusedApp) {
             self.focusedApp = nil
+            // Quit from its lock screen (⌘Q): the front goes to the app you used before.
+            if engine.runningApplications(for: focusedApp).isEmpty { handFrontOn() }
         }
         // Apps FoxyLock hid come back once they're unlocked.
         for id in parked where !locked.contains(id) {
@@ -1492,7 +1494,7 @@ final class CoverController {
         }
         engine.runningApplications(for: id).forEach { if !$0.isHidden { $0.hide() } }
         for cover in covers.values where cover.bundleID == id && !cover.isRemoving { makeDormant(cover) }
-        NSApp.deactivate()
+        handFrontOn()
         sync()
     }
 
