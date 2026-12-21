@@ -91,6 +91,9 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         if window === onboardingWindow {
             onboardingWindow = nil
         }
+        if window === settingsWindow {
+            navigation.clearHistory()
+        }
         DispatchQueue.main.async { [weak self] in
             self?.returnToMenuBarIfDone()
         }
@@ -102,12 +105,73 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 }
 
-/// The selected Settings pane, shared so other parts of FoxyLock can open a pane.
+/// The selected Settings pane, shared so other parts of FoxyLock can open a
+/// pane, and the pages you visited, for Back and Forward as in System Settings.
 final class SettingsNavigation: ObservableObject {
     @Published var selection: SettingsPane? = .general {
-        didSet { if selection != .apps { appPath = [] } }
+        didSet {
+            if selection != .apps { appPath = [] }
+            placeChanged()
+        }
     }
     /// The app pages open in Apps, by bundle ID.
-    @Published var appPath: [String] = []
+    @Published var appPath: [String] = [] {
+        didSet { placeChanged() }
+    }
     @Published var isAddingApps = false
+
+    struct Place: Equatable {
+        var pane: SettingsPane
+        var appPath: [String]
+    }
+
+    @Published private(set) var backStack: [Place] = []
+    @Published private(set) var forwardStack: [Place] = []
+    private var lastPlace = Place(pane: .general, appPath: [])
+    private var isRestoring = false
+
+    var canGoBack: Bool { !backStack.isEmpty }
+    var canGoForward: Bool { !forwardStack.isEmpty }
+
+    func goBack() {
+        guard let place = backStack.popLast() else { return }
+        forwardStack.append(lastPlace)
+        restore(place)
+    }
+
+    func goForward() {
+        guard let place = forwardStack.popLast() else { return }
+        backStack.append(lastPlace)
+        restore(place)
+    }
+
+    /// Starts afresh, as when the Settings window closes.
+    func clearHistory() {
+        backStack.removeAll()
+        forwardStack.removeAll()
+    }
+
+    private var currentPlace: Place {
+        let pane = selection ?? .general
+        return Place(pane: pane, appPath: pane == .apps ? appPath : [])
+    }
+
+    private func placeChanged() {
+        let place = currentPlace
+        guard place != lastPlace else { return }
+        if !isRestoring {
+            backStack.append(lastPlace)
+            if backStack.count > 100 { backStack.removeFirst() }
+            forwardStack.removeAll()
+        }
+        lastPlace = place
+    }
+
+    private func restore(_ place: Place) {
+        isRestoring = true
+        selection = place.pane
+        appPath = place.appPath
+        isRestoring = false
+        lastPlace = currentPlace
+    }
 }
