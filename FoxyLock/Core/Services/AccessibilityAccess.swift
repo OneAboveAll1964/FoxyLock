@@ -41,10 +41,12 @@ final class AccessibilityStatus: ObservableObject {
 
 /// Asks macOS for Accessibility access.
 ///
-/// Each build of FoxyLock is signed on its own, so after an update System
-/// Settings can still list FoxyLock as switched on while macOS doesn't count
-/// that for the new build. Asking clears that leftover entry first, so macOS
-/// asks afresh and the switch you turn on is the one that counts.
+/// macOS ties the permission to the signature of the copy it was given to.
+/// Releases from 1.0.3 on share one signature, so it carries over to updates,
+/// but a copy signed differently (an older release, or one built from source)
+/// can stay listed as switched on while macOS doesn't count it for this copy.
+/// Asking clears that leftover entry first, so macOS asks afresh and the switch
+/// you turn on is the one that counts.
 enum AccessibilityAccess {
     private static var asked = false
 

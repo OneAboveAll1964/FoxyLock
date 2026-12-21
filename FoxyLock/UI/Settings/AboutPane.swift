@@ -50,7 +50,7 @@ struct AboutPane: View {
                 Text("Permissions")
             } footer: {
                 if !accessibility.isTrusted {
-                    Text("Already switched on in System Settings? After an update, macOS needs FoxyLock allowed again: click Allow, then switch FoxyLock on. If it still shows Allow, remove FoxyLock from that list with the − button and click Allow again.")
+                    Text("Already switched on in System Settings? That switch can belong to an older copy of FoxyLock: click Allow, then switch FoxyLock on. If it still shows Allow, remove FoxyLock from that list with the − button and click Allow again.")
                 }
             }
 
