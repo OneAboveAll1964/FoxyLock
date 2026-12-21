@@ -150,6 +150,8 @@ FoxyLock makes no network connections. It has no updater, analytics, accounts or
 - **You can't lock yourself out.** Terminal, Activity Monitor, System Settings and other system tools can never be locked.
 - **An app lock is not encryption.** Anyone who can quit processes as you can stop FoxyLock, so keep a login password and FileVault on, and turn on *Ask before quitting FoxyLock*.
 - **Stage Manager** shows small live thumbnails of other apps. Use the Hide App style for apps you lock while using Stage Manager.
+- **Minimized windows** keep their own picture in the Dock, where no lock screen can cover it. Close a locked app's windows instead of minimizing them.
+- **Mission Control**: clicking a locked app's Dock icon while Mission Control is open can show its window for a frame or two as Mission Control closes. macOS shows the app before FoxyLock can hide it again.
 
 ## Build from source
 
