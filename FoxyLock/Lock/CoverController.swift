@@ -246,20 +246,27 @@ final class CoverController {
 
         let watched = Set(engine.runningPIDs.values.flatMap { $0 })
         tracker.configure(watching: watched, intensive: !locked.isEmpty)
-        // A locked app that just launched gets its lock screen before its first window.
+        // A locked app that just launched gets its lock screen before its first
+        // window. One that locked for another reason, such as its last window
+        // closing, has no window coming.
         if let known = knownLocked {
-            for id in locked.subtracting(known) where !engine.runningApplications(for: id).contains(where: \.isHidden) {
+            for id in locked.subtracting(known) where engine.lockReasons[id] == .launched
+                && !engine.runningApplications(for: id).contains(where: \.isHidden) {
                 anticipateWindows(of: id)
             }
         }
         knownLocked = locked
         if overviewIsOpen { hideLockedAppsForOverview(skipping: [frontmostID, focusedApp]) }
 
-        // An app that locks while you're using it gets the lock screen at once.
+        // An app that locks while you're using it gets the lock screen at once,
+        // unless nothing of it is on screen: then it steps aside instead.
         if let front = frontmostID, locked.contains(front), focusedApp == nil {
-            raiseCovers(of: front)
-            focus(front, prompt: false)
-            return
+            if hasSomethingToCover(front) {
+                raiseCovers(of: front)
+                focus(front, prompt: false)
+                return
+            }
+            stepAside(from: front)
         }
         sync()
     }
@@ -836,6 +843,24 @@ final class CoverController {
               engine.isLocked(id) else { return }
         raiseCovers(of: id)
         anticipateWindows(of: id)
+    }
+
+    /// Whether the app has a window on screen, or a lock screen standing in for one.
+    private func hasSomethingToCover(_ id: String) -> Bool {
+        if placeholders[id]?.isEmpty == false { return true }
+        if covers.values.contains(where: { $0.bundleID == id && !$0.isRemoving }) { return true }
+        return !tracker.windows(for: engine.pids(for: id)).isEmpty
+    }
+
+    /// Hides a locked app that's in front with nothing on screen, such as one
+    /// whose last window you just closed: the app you used before comes back,
+    /// and the locked app's menus can't be used.
+    private func stepAside(from id: String) {
+        let showing = engine.runningApplications(for: id).filter { !$0.isHidden }
+        guard !showing.isEmpty else { return }
+        parked.insert(id)
+        hideRequestedAt[id] = Date()
+        showing.forEach { $0.hide() }
     }
 
     /// Shows the lock screen of `id` and takes keyboard focus, so typing
