@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         covers.update()
 
         statusMenu.start()
+        AccessibilityStatus.shared.start()
         WatchProximity.shared.onMovedAway = { LockEngine.shared.watchMovedAway() }
         WatchProximity.shared.start()
         Shortcuts.shared.start(handlers: [

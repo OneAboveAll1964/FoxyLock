@@ -272,6 +272,19 @@ final class WindowTracker {
         kAXApplicationActivatedNotification,
     ]
 
+    /// Starts the Accessibility observers once you allow FoxyLock, or drops
+    /// them when you take it away.
+    func accessibilityChanged() {
+        if !Self.hasAccessibilityAccess {
+            for observer in axObservers.values {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+            }
+            axObservers.removeAll()
+        }
+        updateAXObservers()
+        burst(1)
+    }
+
     private func updateAXObservers() {
         for (pid, observer) in axObservers where !watched.contains(pid) {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
