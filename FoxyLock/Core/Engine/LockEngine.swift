@@ -36,6 +36,8 @@ final class LockEngine: ObservableObject {
     @Published private(set) var lockedAt: [String: Date] = [:]
 
     private(set) var frontmostBundleID: String?
+    private let ownPID = ProcessInfo.processInfo.processIdentifier
+    private static let ownBundleID = Bundle.main.bundleIdentifier ?? "FoxyLock"
 
     /// Called after anything that changes which apps are locked or running.
     var onChange: (() -> Void)?
@@ -387,12 +389,24 @@ final class LockEngine: ObservableObject {
     // MARK: Workspace events
 
     private func didActivate(_ app: NSRunningApplication) {
-        guard let id = app.bundleIdentifier, !Self.passThroughApps.contains(id) else { return }
+        // FoxyLock itself counts only once one of its windows takes the
+        // keyboard (see enteredOwnWindow), not for its menu or a system prompt.
+        guard app.processIdentifier != ownPID,
+              let id = app.bundleIdentifier, !Self.passThroughApps.contains(id) else { return }
+        switched(to: id)
+    }
+
+    /// You're now using one of FoxyLock's windows: Settings, or the lock
+    /// screen of `lockedApp`. Leaving an app for it counts as switching away.
+    func enteredOwnWindow(lockScreenOf lockedApp: String? = nil) {
+        switched(to: lockedApp ?? Self.ownBundleID)
+    }
+
+    private func switched(to id: String) {
         let previous = frontmostBundleID
         frontmostBundleID = id
-        guard previous != id else { return }
 
-        if let previous, var session = sessions[previous] {
+        if let previous, previous != id, var session = sessions[previous] {
             if store.rules(for: previous).afterSwitchingAway.isImmediate {
                 lock(previous, reason: .switchedAway)
             } else {
