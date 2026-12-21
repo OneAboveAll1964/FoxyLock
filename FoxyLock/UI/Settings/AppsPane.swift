@@ -135,16 +135,6 @@ struct AppDetailView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button {
-                    if !navigation.appPath.isEmpty { navigation.appPath.removeLast() }
-                } label: {
-                    Label("Apps", systemImage: "chevron.left")
-                }
-                .help("Back to Apps")
-            }
-        }
     }
 
     private func form(for app: ProtectedApp) -> some View {

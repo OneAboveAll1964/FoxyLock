@@ -79,6 +79,28 @@ struct SettingsView: View {
                 .navigationTitle(pane.title)
                 .id(pane)
         }
+        // Always there, as in System Settings, so the toolbar and the window
+        // buttons don't move when a pane brings buttons of its own.
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button {
+                    navigation.goBack()
+                } label: {
+                    Label("Back", systemImage: "chevron.left")
+                }
+                .help("Back")
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(!navigation.canGoBack)
+                Button {
+                    navigation.goForward()
+                } label: {
+                    Label("Forward", systemImage: "chevron.right")
+                }
+                .help("Forward")
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(!navigation.canGoForward)
+            }
+        }
         .frame(minWidth: 700, minHeight: 480)
     }
 
