@@ -353,6 +353,9 @@ final class LockEngine: ObservableObject {
             guard !Set(oldPIDs).isSubset(of: remaining) else { continue }
             if sessions[id] != nil, store.isAdded(id) {
                 record(.locked, id, detail: LockReason.quit.title)
+            } else if lockReasons[id] == .windowsClosed, let at = lockedAt[id], Date().timeIntervalSince(at) < 2 {
+                // It locked as its windows closed on the way out: it quit.
+                ActivityLog.shared.amendLatest(for: id, detail: LockReason.windowsClosed.title, to: LockReason.quit.title)
             }
             sessions[id] = nil
             shownWindows[id] = nil

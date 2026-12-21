@@ -28,6 +28,15 @@ final class ActivityLog: ObservableObject {
         scheduleSave()
     }
 
+    /// Rewrites the newest event about an app when it is a lock whose detail
+    /// still reads `old`, for a reason that only became clear a moment later.
+    func amendLatest(for bundleIdentifier: String, detail old: String, to new: String) {
+        guard let index = events.firstIndex(where: { $0.bundleIdentifier == bundleIdentifier }),
+              events[index].kind == .locked, events[index].detail == old else { return }
+        events[index].detail = new
+        scheduleSave()
+    }
+
     func clear() {
         events.removeAll()
         scheduleSave()
