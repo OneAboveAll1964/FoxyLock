@@ -423,6 +423,18 @@ final class CoverController {
         remove(cover, animated: true)
     }
 
+    /// A lock screen has the keyboard: FoxyLock is the app in front, or a
+    /// system prompt such as Touch ID's is, and no other FoxyLock window
+    /// such as Settings is open.
+    private var lockScreenIsInFront: Bool {
+        guard focusedApp != nil else { return false }
+        if !NSApp.isActive {
+            guard let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                  LockEngine.passThroughApps.contains(front) else { return false }
+        }
+        return !NSApp.windows.contains { !($0 is CoverPanel) && $0.isVisible && $0.level == .normal }
+    }
+
     /// Covers float above everything while the app's windows are up and
     /// either in front or about to be hidden again.
     private func isRaised(_ id: String) -> Bool {
@@ -544,6 +556,11 @@ final class CoverController {
         let hiddenApps = parked.filter { !isShowingWindows($0) }
         guard !hiddenApps.isEmpty else { return }
         removeClosedStandIns(of: hiddenApps, now: now)
+        // At a lock screen nothing needs to show above the other hidden apps'
+        // lock screens either, so they float too: an app that shows itself
+        // without coming forward then comes back underneath its lock screen.
+        let atLockScreen = lockScreenIsInFront
+        let keyPanel = focusedApp.flatMap { keyCover(for: $0) }?.panel
 
         for id in hiddenApps {
             let list = covers.values
@@ -554,9 +571,10 @@ final class CoverController {
                 continue
             }
             let focused = id == focusedApp
-            // Above everything while you're unlocking the app, otherwise among
+            let raised = focused || atLockScreen
+            // Above everything while you're at a lock screen, otherwise among
             // ordinary windows just behind the app you're using.
-            let level: NSWindow.Level = focused ? .floating : .normal
+            let level: NSWindow.Level = raised ? .floating : .normal
             for cover in list {
                 let panel = cover.panel
                 updateControls(cover)
@@ -568,6 +586,11 @@ final class CoverController {
                 cover.isDormant = false
                 panel.level = level
                 if focused {
+                    panel.orderFrontRegardless()
+                } else if raised, let keyPanel, keyPanel !== panel, keyPanel.isVisible {
+                    // The lock screen you're typing in stays on top.
+                    panel.order(.below, relativeTo: keyPanel.windowNumber)
+                } else if raised {
                     panel.orderFrontRegardless()
                 } else {
                     orderBelowFrontApp(panel)
