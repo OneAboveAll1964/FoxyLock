@@ -93,6 +93,9 @@ final class CoverController {
     private var lastHideAt = Date.distantPast
     /// When each locked app last stopped being the app in front.
     private var deactivatedAt: [String: Date] = [:]
+    /// Until when an app's windows are expected on screen: it just launched, or
+    /// is showing itself again. Until then its placeholder lock screens wait for them.
+    private var windowsExpectedUntil: [String: Date] = [:]
     /// Apps take a moment to notice they're no longer in front; hiding one
     /// sooner makes it bring another app forward.
     private static let settleDelay: TimeInterval = 0.3
@@ -128,7 +131,7 @@ final class CoverController {
         observeApp(workspace, NSWorkspace.didActivateApplicationNotification) { $0.appActivated($1) }
         observeApp(workspace, NSWorkspace.didDeactivateApplicationNotification) { $0.appDeactivated($1) }
         observeApp(workspace, NSWorkspace.didUnhideApplicationNotification) { $0.appUnhidden($1) }
-        observeApp(workspace, NSWorkspace.didHideApplicationNotification) { controller, _ in controller.sync() }
+        observeApp(workspace, NSWorkspace.didHideApplicationNotification) { $0.appHidden($1) }
         tokens.append(workspace.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
                                             object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.spaceChanged() }
@@ -234,6 +237,7 @@ final class CoverController {
         hideRequestedAt = hideRequestedAt.filter { locked.contains($0.key) }
         activatedAt = activatedAt.filter { locked.contains($0.key) }
         deactivatedAt = deactivatedAt.filter { locked.contains($0.key) }
+        windowsExpectedUntil = windowsExpectedUntil.filter { locked.contains($0.key) }
         rehides = rehides.filter { locked.contains($0.key) }
         hiddenForOverview.formIntersection(locked)
         restoringFromOverview = restoringFromOverview.filter { locked.contains($0.key) }
@@ -254,6 +258,7 @@ final class CoverController {
         if let known = knownLocked {
             for id in locked.subtracting(known) where engine.lockReasons[id] == .launched
                 && !engine.runningApplications(for: id).contains(where: \.isHidden) {
+                expectWindows(of: id)
                 anticipateWindows(of: id)
             }
         }
@@ -764,8 +769,11 @@ final class CoverController {
         }
         // While you're unlocking an app with no windows, its lock screen stays.
         guard id != focusedApp else { return }
+        // Once you've left an app with no windows on their way, its lock screen
+        // goes at once instead of floating over the app you went to.
+        let waiting = id == frontmostID || (windowsExpectedUntil[id] ?? .distantPast) > now
         let remaining = list.filter { cover in
-            guard let expires = cover.expires, expires <= now else { return true }
+            if waiting && (cover.expires.map { $0 > now } ?? true) { return true }
             remove(cover, animated: true)
             return false
         }
@@ -799,6 +807,7 @@ final class CoverController {
         if engine.isLocked(id) {
             activatedAt[id] = Date()
             putAway.remove(id)
+            if app.isHidden { expectWindows(of: id) }
             // Get above the app's windows before it brings them forward.
             raiseCovers(of: id)
             anticipateWindows(of: id)
@@ -846,6 +855,7 @@ final class CoverController {
             restoringFromOverview[id] = Date().addingTimeInterval(2)
         }
         if parked.contains(id) { unhiddenAt[id] = Date() }
+        expectWindows(of: id)
         raiseCovers(of: id)
         anticipateWindows(of: id)
         tracker.burst(1)
@@ -858,6 +868,17 @@ final class CoverController {
               engine.isLocked(id) else { return }
         raiseCovers(of: id)
         anticipateWindows(of: id)
+    }
+
+    private func expectWindows(of id: String) {
+        windowsExpectedUntil[id] = Date().addingTimeInterval(2)
+    }
+
+    /// A hidden app shows no windows, so lock screens waiting for its windows
+    /// go, such as after you open a locked app from the Dock and leave at once.
+    private func appHidden(_ app: NSRunningApplication) {
+        if let id = app.bundleIdentifier { windowsExpectedUntil[id] = nil }
+        sync()
     }
 
     /// Whether the app has a window on screen, or a lock screen standing in for one.
