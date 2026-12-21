@@ -114,6 +114,9 @@ final class CoverController {
     private var listings: [String: Listing] = [:]
     /// When FoxyLock asked an app it hasn't heard back from yet.
     private var listingAskedAt: [String: Date] = [:]
+    /// When Accessibility last said a locked app is showing itself, until
+    /// macOS says so too.
+    private var comingForwardSince: [String: Date] = [:]
     /// Apps take a moment to notice they're no longer in front; hiding one
     /// sooner makes it bring another app forward.
     private static let settleDelay: TimeInterval = 0.3
@@ -259,6 +262,7 @@ final class CoverController {
         accessibilityQuietUntil = accessibilityQuietUntil.filter { $0.value > Date() }
         listings = listings.filter { locked.contains($0.key) }
         listingAskedAt = listingAskedAt.filter { locked.contains($0.key) }
+        comingForwardSince = comingForwardSince.filter { locked.contains($0.key) }
         rehides = rehides.filter { locked.contains($0.key) }
         hiddenForOverview.formIntersection(locked)
         restoringFromOverview = restoringFromOverview.filter { locked.contains($0.key) }
@@ -487,7 +491,13 @@ final class CoverController {
     /// Covers float above everything while the app's windows are up and
     /// either in front or about to be hidden again.
     private func isRaised(_ id: String) -> Bool {
-        id == focusedApp || id == frontmostID || (parked.contains(id) && isShowingWindows(id))
+        id == focusedApp || id == frontmostID || (parked.contains(id) && isShowingWindows(id)) || isComingForward(id)
+    }
+
+    /// Accessibility said the app is showing itself, and macOS may not have
+    /// caught up yet: it can still count the app as hidden and not in front.
+    private func isComingForward(_ id: String) -> Bool {
+        comingForwardSince[id].map { Date().timeIntervalSince($0) < 1 } ?? false
     }
 
     private func isShowingWindows(_ id: String) -> Bool {
@@ -622,7 +632,7 @@ final class CoverController {
                 continue
             }
             let focused = id == focusedApp
-            let raised = focused || atLockScreen
+            let raised = focused || atLockScreen || isComingForward(id)
             // Above everything while you're at a lock screen, otherwise among
             // ordinary windows just behind the app you're using.
             let level: NSWindow.Level = raised ? .floating : .normal
@@ -900,6 +910,7 @@ final class CoverController {
         guard let id = app.bundleIdentifier,
               !LockEngine.passThroughApps.contains(id) else { return }
         frontmostID = id
+        comingForwardSince[id] = nil
 
         if !engine.isLocked(id) && handedOver {
             takeFrontBack()
@@ -922,6 +933,7 @@ final class CoverController {
     private func appDeactivated(_ app: NSRunningApplication) {
         guard let id = app.bundleIdentifier, engine.isLocked(id) else { return }
         deactivatedAt[id] = Date()
+        comingForwardSince[id] = nil
     }
 
     private func resignedActive() {
@@ -951,6 +963,7 @@ final class CoverController {
 
     private func appUnhidden(_ app: NSRunningApplication) {
         guard let id = app.bundleIdentifier, engine.isLocked(id) else { return }
+        comingForwardSince[id] = nil
         if hiddenForOverview.remove(id) != nil {
             // You brought it back (its Dock icon) while the overview was closing.
             restoringFromOverview[id] = Date().addingTimeInterval(2)
@@ -964,9 +977,12 @@ final class CoverController {
     }
 
     /// A locked app is bringing its windows up: its covers go above them first.
+    /// Accessibility tells FoxyLock before macOS says the app is shown or in
+    /// front, so for a moment its stand-ins stay up as if it were in front.
     private func appShown(_ pid: pid_t) {
         guard let id = engine.runningPIDs.first(where: { $0.value.contains(pid) })?.key,
               engine.isLocked(id) else { return }
+        comingForwardSince[id] = Date()
         raiseCovers(of: id)
         anticipateWindows(of: id)
     }
@@ -978,7 +994,10 @@ final class CoverController {
     /// A hidden app shows no windows, so lock screens waiting for its windows
     /// go, such as after you open a locked app from the Dock and leave at once.
     private func appHidden(_ app: NSRunningApplication) {
-        if let id = app.bundleIdentifier { windowsExpectedUntil[id] = nil }
+        if let id = app.bundleIdentifier {
+            windowsExpectedUntil[id] = nil
+            comingForwardSince[id] = nil
+        }
         sync()
     }
 
