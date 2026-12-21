@@ -2,6 +2,15 @@
 
 All notable changes to FoxyLock are listed here. FoxyLock follows [Semantic Versioning](https://semver.org).
 
+## [1.0.4] - 2026-12-22
+
+### Fixed
+
+- With "After switching to another app" set to at once, going from an app such as WhatsApp to FoxyLock's Settings no longer brings its lock screen over Settings or takes the keyboard. The app locks behind Settings, and Settings keeps the front.
+- An app that locks as you switch away is now hidden only once macOS has finished switching. Hiding it sooner could bring Finder or another app forward for a moment.
+- Opening FoxyLock's menu no longer counts as switching away, so the app you're using doesn't lock behind the menu.
+- Clicking Cancel or Use Password on the Touch ID prompt keeps the lock screen in front, with the password field ready for typing. Before, macOS could hand the front to another app as the prompt closed, so the lock screen went behind it and your typing went there. The prompt also no longer reopens by itself right after you close it.
+
 ## [1.0.3] - 2026-12-21
 
 ### Changed
