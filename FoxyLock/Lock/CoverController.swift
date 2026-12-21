@@ -328,6 +328,19 @@ final class CoverController {
         arrangeStandIns(now: now)
         updateCurtainFrames()
         parkApps(now: now)
+        if let focused = focusedApp, engine.isLocked(focused), !overviewIsOpen {
+            // The app is hidden while you're at its lock screen, so closing one
+            // of its windows changes nothing on screen: look twice a second.
+            if !isShowingWindows(focused) {
+                removeClosedWindows(ofFocused: focused)
+                scheduleSync(after: 0.5)
+            }
+            // Its last window closed while you were at its lock screen (⌘W, or the
+            // app closed it): nothing is left to unlock.
+            if !hasSomethingToCover(focused) {
+                leaveEmptyLockScreen(of: focused)
+            }
+        }
 
         // Only windows that are on screen can show up in Mission Control.
         MissionControlWatcher.shared.setActive(showingWindows || overviewIsOpen || !hiddenForOverview.isEmpty)
@@ -861,6 +874,63 @@ final class CoverController {
         parked.insert(id)
         hideRequestedAt[id] = Date()
         showing.forEach { $0.hide() }
+    }
+
+    /// Ends a lock screen that has nothing left to cover.
+    private func leaveEmptyLockScreen(of id: String) {
+        leaveFocus()
+        frontmostID = nil
+        stepAside(from: id)
+        handFrontOn()
+    }
+
+    /// Removes the lock screens of the focused app's hidden windows that have
+    /// closed, and keeps the keyboard on one that's left.
+    private func removeClosedWindows(ofFocused id: String) {
+        let standIns = covers.filter { $0.value.bundleID == id && !$0.value.isRemoving }
+        guard !standIns.isEmpty else { return }
+        let existing = tracker.existingWindows(among: Set(standIns.keys))
+        let closed = standIns.filter { !existing.contains($0.key) }.map(\.value)
+        guard !closed.isEmpty else { return }
+        let keyWasClosed = closed.contains { $0.panel.isKeyWindow }
+        closed.forEach { remove($0, animated: true) }
+        if keyWasClosed, NSApp.isActive, let next = keyCover(for: id) {
+            next.panel.makeKeyAndOrderFront(nil)
+            models[id]?.requestPasswordFocus()
+        }
+    }
+
+    /// Gives up the front when no FoxyLock window needs it. macOS doesn't
+    /// pick another app when FoxyLock just deactivates, so FoxyLock hands the
+    /// front to the app whose window is on top.
+    private func handFrontOn() {
+        guard NSApp.isActive,
+              !NSApp.windows.contains(where: { !($0 is CoverPanel) && $0.isVisible && $0.level == .normal }) else { return }
+        guard let next = appWithFrontWindow()
+                ?? NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+            NSApp.deactivate()
+            return
+        }
+        NSApp.yieldActivation(to: next)
+        next.activate(from: .current)
+    }
+
+    /// The app that owns the frontmost ordinary window, leaving out FoxyLock and locked apps.
+    private func appWithFrontWindow() -> NSRunningApplication? {
+        let lockedPIDs = Set(engine.lockedRunningIDs.flatMap { engine.pids(for: $0) })
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        for info in list {
+            guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  pid != ownPID, !lockedPIDs.contains(pid),
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
+                  let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
+                  bounds.width >= 100, bounds.height >= 60,
+                  let app = NSRunningApplication(processIdentifier: pid),
+                  app.activationPolicy == .regular, !app.isHidden, !app.isTerminated else { continue }
+            return app
+        }
+        return nil
     }
 
     /// Shows the lock screen of `id` and takes keyboard focus, so typing
