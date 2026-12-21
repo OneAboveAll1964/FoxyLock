@@ -317,7 +317,7 @@ final class CoverController {
 
         // An app that locks while you're using it gets the lock screen at once,
         // unless nothing of it is on screen: then it steps aside instead.
-        if let front = frontmostID, locked.contains(front), focusedApp == nil {
+        if let front = frontmostID, locked.contains(front), focusedApp == nil, isInUse(front) {
             if hasSomethingToCover(front) {
                 raiseCovers(of: front)
                 focus(front, prompt: false)
@@ -943,8 +943,14 @@ final class CoverController {
     // MARK: Focus
 
     private func appActivated(_ app: NSRunningApplication) {
-        // FoxyLock in front: the app you're unlocking can be hidden now.
-        if app.processIdentifier == ownPID { scheduleSync(after: 0); return }
+        if app.processIdentifier == ownPID {
+            // Its menu or Settings came forward, not a lock screen: the app
+            // you were using isn't in front anymore.
+            if focusedApp == nil { frontmostID = nil }
+            // FoxyLock in front: the app you're unlocking can be hidden now.
+            scheduleSync(after: 0)
+            return
+        }
         guard let id = app.bundleIdentifier,
               !LockEngine.passThroughApps.contains(id) else { return }
         frontmostID = id
@@ -1046,6 +1052,17 @@ final class CoverController {
             comingForwardSince[id] = nil
         }
         sync()
+    }
+
+    /// Whether you're using the app right now: it's in front, or a system
+    /// prompt or the login window is over it. Not when you've just switched
+    /// to another app or to a FoxyLock window: one that locks then stays
+    /// where it is.
+    private func isInUse(_ id: String) -> Bool {
+        if NSApp.isActive { return false }
+        guard let front = NSWorkspace.shared.frontmostApplication else { return true }
+        if engine.pids(for: id).contains(front.processIdentifier) { return true }
+        return front.bundleIdentifier.map(LockEngine.passThroughApps.contains) ?? false
     }
 
     /// Whether the app has a window on screen, or a lock screen standing in for one.
