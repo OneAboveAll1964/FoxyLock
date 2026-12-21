@@ -108,7 +108,7 @@ final class UnlockModel: ObservableObject {
             message = nil
             failedAttempts = 0
             onUnlocked?(method)
-        case .cancelled:
+        case .cancelled, .interrupted:
             requestPasswordFocus()
         case .fallback:
             requestPasswordFocus()

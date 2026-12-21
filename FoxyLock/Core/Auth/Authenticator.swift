@@ -7,6 +7,8 @@ enum AuthOutcome: Equatable {
     case success(UnlockMethod)
     /// The user dismissed the prompt.
     case cancelled
+    /// The prompt closed without an answer: FoxyLock or macOS took it away.
+    case interrupted
     /// The user asked to type a password instead.
     case fallback
     /// The password or fingerprint was wrong. Counts as a failed attempt.
@@ -193,8 +195,10 @@ final class Authenticator {
             return .unavailable(error?.localizedDescription ?? "Authentication failed.")
         }
         switch error.code {
-        case .userCancel, .systemCancel, .appCancel:
+        case .userCancel:
             return .cancelled
+        case .systemCancel, .appCancel:
+            return .interrupted
         case .userFallback:
             return .fallback
         case .biometryLockout:
