@@ -431,7 +431,7 @@ final class CoverController {
         var frame = ScreenGeometry.appKitFrame(fromWindowServer: window.bounds)
         if let expected = cover.expectedFrame {
             if now.timeIntervalSince(cover.coveringSince) < Self.openingTime, frame != expected,
-               expected.insetBy(dx: -1, dy: -1).contains(frame) {
+               Self.isGrowing(frame, into: expected) {
                 frame = expected
             } else {
                 cover.expectedFrame = nil
@@ -1703,13 +1703,21 @@ final class CoverController {
     /// How long a window that has just opened takes to grow into place.
     private static let openingTime: TimeInterval = 0.5
 
+    /// Whether `frame` can be a window growing into `target`: macOS opens a
+    /// window at about 98% of its size, inside where it ends up. A lock
+    /// screen that waited at the whole screen doesn't count.
+    private static func isGrowing(_ frame: CGRect, into target: CGRect) -> Bool {
+        target.insetBy(dx: -1, dy: -1).contains(frame)
+            && frame.width >= target.width * 0.95 - 2 && frame.height >= target.height * 0.95 - 2
+    }
+
     private func rememberFrames(_ windows: [TrackedWindow], for id: String, now: Date) {
         let earlier = lastFrames[id] ?? []
         let frames = windows.filter(\.isMainCandidate).map { window -> CGRect in
             // Until a new window has grown into place, a remembered frame
             // around it still counts: the app may be hidden before it's done.
             let opening = covers[window.id].map { now.timeIntervalSince($0.coveringSince) < Self.openingTime } ?? true
-            if opening, let around = earlier.first(where: { $0.insetBy(dx: -1, dy: -1).contains(window.bounds) }) {
+            if opening, let around = earlier.first(where: { Self.isGrowing(window.bounds, into: $0) }) {
                 return around
             }
             return window.bounds
