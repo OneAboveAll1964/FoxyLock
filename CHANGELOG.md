@@ -2,6 +2,14 @@
 
 All notable changes to FoxyLock are listed here. FoxyLock follows [Semantic Versioning](https://semver.org).
 
+## [1.0.3] - 2026-12-21
+
+### Changed
+
+- Closing an unlocked app's last window, such as WhatsApp's, locks the app about half a second later instead of up to two and a half seconds later. Most of that half second is the window's own closing animation.
+- An app whose windows were minimized, or that keeps its closed windows hidden, still locks after a second. So does an app opened in the last 15 seconds, since some apps swap a splash window for their main one.
+- Releases are now signed with one FoxyLock certificate, so the Accessibility permission carries over to updates. Coming from 1.0.2 or earlier, allow it once more.
+
 ## [1.0.2] - 2026-12-21
 
 ### Added
@@ -70,6 +78,7 @@ The first release.
 
 - Settings in the style of System Settings, a lock screen with a Frosted, Dark or Solid background, and a native icon for macOS 26 and later.
 
+[1.0.3]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.3
 [1.0.2]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.2
 [1.0.1]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.1
 [1.0.0]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.0
