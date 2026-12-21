@@ -55,6 +55,11 @@ final class CoverController {
         var sharesSpace = false
         /// When Accessibility stopped listing its window.
         var unlistedSince: Date?
+        /// When it started covering its window.
+        var coveringSince = Date.distantPast
+        /// Where it waited for its window: a window that has just opened grows
+        /// into place, and the lock screen keeps this frame meanwhile.
+        var expectedFrame: NSRect?
 
         init(bundleID: String, panel: CoverPanel, layout: CoverLayout, background: CoverBackgroundView) {
             self.bundleID = bundleID
@@ -350,7 +355,7 @@ final class CoverController {
             let raised = isRaised(id)
             // Mission Control shrinks windows into thumbnails: their bounds
             // mean nothing until it closes.
-            if !windows.isEmpty && !overviewIsOpen { rememberFrames(windows, for: id) }
+            if !windows.isEmpty && !overviewIsOpen { rememberFrames(windows, for: id, now: now) }
             if !windows.isEmpty { showingWindows = true }
 
             for window in windows {
@@ -359,9 +364,12 @@ final class CoverController {
                 if let existing = covers[window.id] {
                     cover = existing
                 } else {
-                    cover = takePlaceholder(for: id, near: window.bounds) ?? makeCover(for: id)
+                    let placeholder = takePlaceholder(for: id, near: window.bounds)
+                    cover = placeholder ?? makeCover(for: id)
                     cover.windowID = window.id
                     cover.expires = nil
+                    cover.coveringSince = now
+                    cover.expectedFrame = placeholder?.panel.frame
                     covers[window.id] = cover
                 }
                 cover.missingSince = nil
@@ -420,7 +428,15 @@ final class CoverController {
             return
         }
 
-        let frame = ScreenGeometry.appKitFrame(fromWindowServer: window.bounds)
+        var frame = ScreenGeometry.appKitFrame(fromWindowServer: window.bounds)
+        if let expected = cover.expectedFrame {
+            if now.timeIntervalSince(cover.coveringSince) < Self.openingTime, frame != expected,
+               expected.insetBy(dx: -1, dy: -1).contains(frame) {
+                frame = expected
+            } else {
+                cover.expectedFrame = nil
+            }
+        }
         if panel.frame != frame {
             panel.setFrame(frame, display: true)
             cover.noteFrame(frame, at: now)
@@ -1684,8 +1700,20 @@ final class CoverController {
 
     // MARK: Remembered window frames
 
-    private func rememberFrames(_ windows: [TrackedWindow], for id: String) {
-        let frames = windows.filter(\.isMainCandidate).map(\.bounds)
+    /// How long a window that has just opened takes to grow into place.
+    private static let openingTime: TimeInterval = 0.5
+
+    private func rememberFrames(_ windows: [TrackedWindow], for id: String, now: Date) {
+        let earlier = lastFrames[id] ?? []
+        let frames = windows.filter(\.isMainCandidate).map { window -> CGRect in
+            // Until a new window has grown into place, a remembered frame
+            // around it still counts: the app may be hidden before it's done.
+            let opening = covers[window.id].map { now.timeIntervalSince($0.coveringSince) < Self.openingTime } ?? true
+            if opening, let around = earlier.first(where: { $0.insetBy(dx: -1, dy: -1).contains(window.bounds) }) {
+                return around
+            }
+            return window.bounds
+        }
         guard !frames.isEmpty, lastFrames[id] != frames else { return }
         lastFrames[id] = frames
         framesSaveWork?.cancel()
