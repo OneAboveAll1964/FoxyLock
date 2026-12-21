@@ -134,7 +134,7 @@ FoxyLock has no updater, by design. Watch this repository's releases to hear abo
 | Bluetooth | Locking apps when your Apple Watch moves away | Optional |
 | Screen Recording | FoxyLock reads where windows are, never what's in them | Never |
 
-Every build is signed on its own, so after installing a new version macOS stops counting the Accessibility permission you gave the old one, even though System Settings still shows it switched on. Click **Allow** in FoxyLock's About pane: FoxyLock clears the old entry and macOS asks again. If it still shows Allow, remove FoxyLock from the Accessibility list with the − button and click Allow again.
+macOS ties the Accessibility permission to the signature of the copy you gave it to. Releases from 1.0.3 on are all signed with the same FoxyLock certificate, so the permission carries over when you update. Coming from 1.0.2 or earlier, or from a copy you built yourself, macOS stops counting it once, even though System Settings still shows it switched on. Click **Allow** in FoxyLock's About pane: FoxyLock clears the old entry and macOS asks again. If it still shows Allow, remove FoxyLock from the Accessibility list with the − button and click Allow again.
 
 ## Privacy
 
