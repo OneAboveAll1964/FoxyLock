@@ -45,6 +45,21 @@ final class MissionControlWatcher {
         }
     }
 
+    /// Looks once, also while the watcher is off: a locked app that's hidden
+    /// can come forward from its Dock icon while Mission Control is open,
+    /// which the watcher doesn't watch for while no locked window is on screen.
+    func checkNow() {
+        let entries = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]]) ?? []
+        let showing = entries.contains(where: Self.isOverview)
+        // Keep watching, to notice the overview closing.
+        if showing { setActive(true) }
+        guard showing != isShowing else { return }
+        isShowing = showing
+        Log.windows.info("Window overview \(showing ? "opened" : "closed", privacy: .public)")
+        onChange?(showing)
+    }
+
     private func makeProbe() {
         guard probe == nil else { return }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),

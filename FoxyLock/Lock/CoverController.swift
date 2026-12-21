@@ -940,6 +940,9 @@ final class CoverController {
             if app.isHidden { expectWindows(of: id) }
             // Get above the app's windows before it brings them forward.
             raiseCovers(of: id)
+            // It may be coming forward from its Dock icon in Mission Control,
+            // which FoxyLock watches only while a locked window is on screen.
+            MissionControlWatcher.shared.checkNow()
             anticipateWindows(of: id)
             focus(id, prompt: true)
         } else {
@@ -982,13 +985,19 @@ final class CoverController {
     private func appUnhidden(_ app: NSRunningApplication) {
         guard let id = app.bundleIdentifier, engine.isLocked(id) else { return }
         comingForwardSince[id] = nil
-        if hiddenForOverview.remove(id) != nil {
-            // You brought it back (its Dock icon) while the overview was closing.
-            restoringFromOverview[id] = Date().addingTimeInterval(2)
+        raiseCovers(of: id)
+        if !overviewIsOpen { MissionControlWatcher.shared.checkNow() }
+        if overviewIsOpen {
+            // Brought forward from its Dock icon while Mission Control is open:
+            // the overview shows its windows as it closes, and no lock screen
+            // can cover them there. It hides again until the overview has
+            // closed, and its lock screen comes forward meanwhile.
+            app.hide()
+            if !parked.contains(id) { hiddenForOverview.insert(id) }
+            return
         }
         if parked.contains(id) { unhiddenAt[id] = Date() }
         expectWindows(of: id)
-        raiseCovers(of: id)
         anticipateWindows(of: id)
         tracker.burst(1)
         sync()
