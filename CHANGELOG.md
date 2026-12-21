@@ -2,6 +2,12 @@
 
 All notable changes to FoxyLock are listed here. FoxyLock follows [Semantic Versioning](https://semver.org).
 
+## [1.0.1] - 2026-12-21
+
+### Fixed
+
+- A hidden locked app that showed itself without coming forward, while you were at another app's lock screen, could appear for a frame or two before its lock screen covered it again. Its lock screen now stays on top until you leave the lock screen.
+
 ## [1.0.0] - 2026-12-21
 
 The first release.
@@ -45,4 +51,5 @@ The first release.
 
 - Settings in the style of System Settings, a lock screen with a Frosted, Dark or Solid background, and a native icon for macOS 26 and later.
 
+[1.0.1]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.1
 [1.0.0]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.0
