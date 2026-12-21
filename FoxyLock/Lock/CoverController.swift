@@ -82,6 +82,12 @@ final class CoverController {
     private var curtains: [Cover] = []
     private var models: [String: UnlockModel] = [:]
     private var frontmostID: String?
+    /// The app macOS last reported in front, system prompts included.
+    private var lastActivatedID: String?
+    /// The processes that show Touch ID and password prompts.
+    private static let promptAgents: Set<String> = ["com.apple.LocalAuthentication.UIAgent", "com.apple.SecurityAgent"]
+    /// Where the prompt was when you clicked it, if it was still on screen.
+    private var clickedPromptFrame: CGRect?
     private var lastFrames: [String: [CGRect]] = [:]
     /// Locked apps FoxyLock hid, kept hidden until they're unlocked.
     private var parked: Set<String> = []
@@ -947,6 +953,13 @@ final class CoverController {
     // MARK: Focus
 
     private func appActivated(_ app: NSRunningApplication) {
+        let cameFrom = lastActivatedID
+        lastActivatedID = app.bundleIdentifier
+        let promptFrame = clickedPromptFrame
+        clickedPromptFrame = nil
+        if let id = app.bundleIdentifier, Self.promptAgents.contains(id) {
+            clickedPromptFrame = Self.frame(ofWindowsOf: app.processIdentifier)
+        }
         if app.processIdentifier == ownPID {
             // Its menu or Settings came forward, not a lock screen: the app
             // you were using isn't in front anymore.
@@ -957,6 +970,10 @@ final class CoverController {
         }
         guard let id = app.bundleIdentifier,
               !LockEngine.passThroughApps.contains(id) else { return }
+        if id != focusedApp, promptHandedOver(from: cameFrom, promptFrame: promptFrame) {
+            takeFrontBack()
+            return
+        }
         frontmostID = id
         comingForwardSince[id] = nil
 
@@ -1004,6 +1021,34 @@ final class CoverController {
             .map { CGEventSource.secondsSinceLastEventType(state, eventType: $0) }
             .min() ?? .infinity
         return sinceInput > sinceHide
+    }
+
+    /// You closed the Touch ID prompt of the lock screen you're at, with
+    /// Cancel or Use Password. Clicking it put the prompt in front, and as it
+    /// closes macOS gives the front to the app behind, not to the lock screen.
+    private func promptHandedOver(from previous: String?, promptFrame: CGRect?) -> Bool {
+        guard let previous, Self.promptAgents.contains(previous),
+              let focused = focusedApp, engine.isLocked(focused), let model = models[focused] else { return false }
+        // You clicked the prompt, then another app's window: that's a switch.
+        if let promptFrame, let mouse = CGEvent(source: nil)?.location,
+           !promptFrame.insetBy(dx: -12, dy: -12).contains(mouse) { return false }
+        if model.isPrompting { return true }
+        guard model.promptEndedByUser, let ended = model.promptEndedAt else { return false }
+        return Date().timeIntervalSince(ended) < 1
+    }
+
+    /// The area an app's windows take on screen, in screen coordinates.
+    private static func frame(ofWindowsOf pid: pid_t) -> CGRect? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+        let frames = list.compactMap { info -> CGRect? in
+            guard info[kCGWindowOwnerPID as String] as? pid_t == pid,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds),
+                  rect.width > 40, rect.height > 40 else { return nil }
+            return rect
+        }
+        return frames.dropFirst().reduce(frames.first) { $0?.union($1) }
     }
 
     /// Takes the front back for the lock screen you were using.
