@@ -4,6 +4,8 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) static var shared: AppDelegate?
 
+    private let statusMenu = StatusMenuController()
+
     static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()
@@ -11,6 +13,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
         app.run()
+    }
+
+    // MARK: Launch
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusMenu.start()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
