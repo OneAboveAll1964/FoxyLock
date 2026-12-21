@@ -55,10 +55,21 @@ final class LockEngine: ObservableObject {
     private var lastSettings = AppSettings()
     private var lastProtected: Set<String> = []
 
-    /// Whether each running app had windows on screen at the last check.
-    private var hadWindows: [String: Bool] = [:]
+    /// The windows each running app showed on screen at the last check.
+    private var shownWindows: [String: Set<CGWindowID>] = [:]
     /// When an unlocked app's last window disappeared.
     private var windowsGoneAt: [String: Date] = [:]
+    /// The windows an unlocked app showed just before they all went away.
+    private var goneWindows: [String: Set<CGWindowID>] = [:]
+    /// How long an app whose windows were closed for good gets to show a new
+    /// one before it locks, for apps that swap one window for another.
+    private static let closeConfirmation: TimeInterval = 0.25
+    /// How long windows that still exist somewhere (minimized, hidden, kept by
+    /// the app or on another Space) must stay away before the app locks.
+    private static let goneGrace: TimeInterval = 1
+    /// An app opened this recently may still swap a splash or sign-in window
+    /// for its main one, so its closed windows get the longer wait.
+    private static let launchSettling: TimeInterval = 15
     /// Apps that locked after being used and may be quit automatically.
     private var autoQuitCandidates: Set<String> = []
 
@@ -344,7 +355,8 @@ final class LockEngine: ObservableObject {
                 record(.locked, id, detail: LockReason.quit.title)
             }
             sessions[id] = nil
-            hadWindows[id] = nil
+            shownWindows[id] = nil
+            goneWindows[id] = nil
             windowsGoneAt[id] = nil
             autoQuitCandidates.remove(id)
             if remaining.isEmpty {
@@ -404,19 +416,76 @@ final class LockEngine: ObservableObject {
         let tracker = WindowTracker.shared
         let now = Date()
         for (id, pids) in runningPIDs {
-            let visible = !tracker.windows(for: pids).isEmpty
-            let before = hadWindows[id] ?? false
-            hadWindows[id] = visible
+            let shown = Set(tracker.windows(for: pids).map(\.id))
+            let before = shownWindows[id] ?? []
+            shownWindows[id] = shown
             guard sessions[id] != nil else {
                 windowsGoneAt[id] = nil
                 continue
             }
-            if visible {
+            if !shown.isEmpty {
                 windowsGoneAt[id] = nil
-            } else if before {
+            } else if !before.isEmpty {
                 windowsGoneAt[id] = now
+                goneWindows[id] = before
+                checkWindowsGone(id, after: Self.closeConfirmation)
             }
         }
+        watchForClosing()
+    }
+
+    private func checkWindowsGone(_ id: String, after delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            MainActor.assumeIsolated { self?.windowsMayHaveClosed(id) }
+        }
+    }
+
+    /// Locks an unlocked app whose windows all went away because you closed
+    /// them. Windows that are gone for good lock it almost at once. Windows that
+    /// still exist may only be hidden, minimized or on another Space, so those
+    /// get a moment to tell.
+    private func windowsMayHaveClosed(_ id: String, now: Date = Date()) {
+        guard let gone = windowsGoneAt[id], sessions[id] != nil else { return }
+        guard store.rules(for: id).whenWindowsClosed, !isHidden(id) else {
+            windowsGoneAt[id] = nil
+            return
+        }
+        let waited = now.timeIntervalSince(gone)
+        if waited >= Self.closeConfirmation - 0.02, windowsClosedForGood(id), !isLaunching(id, now: now) {
+            windowsGoneAt[id] = nil
+            lock(id, reason: .windowsClosed)
+            return
+        }
+        guard waited >= Self.goneGrace - 0.02 else {
+            checkWindowsGone(id, after: Self.goneGrace - waited)
+            return
+        }
+        windowsGoneAt[id] = nil
+        // Windows also vanish when you switch to another Space, which isn't closing them.
+        guard abs(WindowTracker.shared.lastSpaceChange.timeIntervalSince(gone)) > 1.5 else { return }
+        lock(id, reason: .windowsClosed)
+    }
+
+    /// Whether the windows an app last showed no longer exist anywhere: closed,
+    /// rather than hidden, minimized, kept by the app or on another Space.
+    private func windowsClosedForGood(_ id: String) -> Bool {
+        guard let ids = goneWindows[id], !ids.isEmpty else { return false }
+        return WindowTracker.shared.existingWindows(among: ids).isEmpty
+    }
+
+    /// Whether the app opened so recently that it may still be swapping a
+    /// splash or sign-in window for its main one.
+    private func isLaunching(_ id: String, now: Date) -> Bool {
+        runningApplications(for: id).contains { ($0.launchDate ?? .distantPast) > now.addingTimeInterval(-Self.launchSettling) }
+    }
+
+    /// Has the window tracker look more often while closing an unlocked app's
+    /// windows would lock it, so the lock follows the close at once.
+    private func watchForClosing() {
+        let watching = isProtectionActive && sessions.keys.contains { id in
+            !(shownWindows[id] ?? []).isEmpty && store.rules(for: id).whenWindowsClosed
+        }
+        WindowTracker.shared.setAttentive(watching)
     }
 
     private func handle(_ event: SystemEvent) {
@@ -447,6 +516,7 @@ final class LockEngine: ObservableObject {
     }
 
     private func updateTick() {
+        watchForClosing()
         if needsTick {
             guard tick == nil else { return }
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -473,7 +543,6 @@ final class LockEngine: ObservableObject {
         }
 
         let idle = IdleMonitor.secondsSinceLastInput
-        let lastSpaceChange = WindowTracker.shared.lastSpaceChange
         for (id, session) in sessions {
             let rules = store.rules(for: id)
             let unlockedFor = now.timeIntervalSince(session.since)
@@ -491,14 +560,8 @@ final class LockEngine: ObservableObject {
                 lock(id, reason: .switchedAway)
                 continue
             }
-            if let gone = windowsGoneAt[id], now.timeIntervalSince(gone) >= 1 {
-                windowsGoneAt[id] = nil
-                // Windows also vanish when you switch to another Space or
-                // hide the app; neither counts as closing them.
-                guard rules.whenWindowsClosed,
-                      abs(lastSpaceChange.timeIntervalSince(gone)) > 1.5,
-                      !isHidden(id) else { continue }
-                lock(id, reason: .windowsClosed)
+            if let gone = windowsGoneAt[id], now.timeIntervalSince(gone) >= Self.goneGrace {
+                windowsMayHaveClosed(id, now: now)
             }
         }
 
