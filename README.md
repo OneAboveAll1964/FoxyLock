@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/OneAboveAll1964/FoxyLock/releases/latest"><img src="https://img.shields.io/github/v/release/OneAboveAll1964/FoxyLock?style=flat&color=f8651a&label=release" alt="Latest release"></a>
+  <a href="https://github.com/OneAboveAll1964/FoxyLock/releases"><img src="https://img.shields.io/github/downloads/OneAboveAll1964/FoxyLock/total?style=flat&color=f8651a&label=downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-000000?style=flat&logo=apple&logoColor=white" alt="macOS 14 or later">
   <img src="https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-f05138?style=flat&logo=swift&logoColor=white" alt="Swift, SwiftUI and AppKit">
   <img src="https://img.shields.io/badge/network-none-2ea44f?style=flat" alt="No network access">
