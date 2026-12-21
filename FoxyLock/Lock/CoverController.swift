@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import Combine
 import SwiftUI
 
@@ -203,8 +204,14 @@ final class CoverController {
             .sink { [weak self] keep in self?.hidingChanged(keep) }
             .store(in: &cancellables)
 
-        MissionControlWatcher.shared.onChange = { [weak self] showing in self?.overviewChanged(showing) }
-        tracker.onAppShown = { [weak self] pid in self?.appShown(pid) }
+        MissionControlWatcher.shared.onChange = { [weak self] showing in
+            self?.overviewChanged(showing)
+            self?.showNow()
+        }
+        tracker.onAppShown = { [weak self] pid in
+            self?.appShown(pid)
+            self?.showNow()
+        }
 
         engine.shouldDeferAutoQuit = { [weak self] id in
             self?.focusedApp == id || NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id
@@ -218,8 +225,18 @@ final class CoverController {
             MainActor.assumeIsolated {
                 guard let self, let app else { return }
                 handler(self, app)
+                self.showNow()
             }
         })
+    }
+
+    /// macOS applies window levels and stacking with the next Core Animation
+    /// commit, which comes once FoxyLock's main thread has caught up with its
+    /// events. While an app comes forward, events keep arriving for tens of
+    /// milliseconds: long enough for its window to show above a lock screen
+    /// that's still on its way up. This hands the changes over at once.
+    private func showNow() {
+        CATransaction.flush()
     }
 
     // MARK: Lock state
@@ -319,6 +336,7 @@ final class CoverController {
 
     /// Matches covers to the windows on screen. Called whenever windows change.
     func sync() {
+        defer { showNow() }
         scheduledSync?.cancel()
         scheduledSync = nil
         scheduledSyncDeadline = nil
@@ -1143,6 +1161,7 @@ final class CoverController {
             cover.panel.alphaValue = 1
             cover.panel.orderFrontRegardless()
         }
+        showNow()
     }
 
     /// The cover that holds the password field: the curtain in Cover Screen
