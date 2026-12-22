@@ -88,6 +88,8 @@ final class CoverController {
     private var covers: [CGWindowID: Cover] = [:]
     private var placeholders: [String: [Cover]] = [:]
     private var curtains: [Cover] = []
+    private var spares: [String: Cover] = [:]
+    private var isRefreshingSpares = false
     private var models: [String: UnlockModel] = [:]
     private var frontmostID: String?
     private var lastActivatedID: String?
@@ -271,6 +273,7 @@ final class CoverController {
     }
 
     func update() {
+        defer { refreshSpares() }
         let locked = Set(engine.lockedRunningIDs)
 
         for cover in covers.values where !locked.contains(cover.bundleID) {
@@ -439,7 +442,10 @@ final class CoverController {
     }
 
     func sync() {
-        defer { showNow() }
+        defer {
+            showNow()
+            refreshSpares()
+        }
         scheduledSync?.cancel()
         scheduledSync = nil
         scheduledSyncDeadline = nil
@@ -528,7 +534,7 @@ final class CoverController {
     private func assignCover(for id: String, over window: TrackedWindow, now: Date) -> Cover {
         if let existing = covers[window.id] { return existing }
         let placeholder = Desktops.hidden(holding: window.id) == nil ? takePlaceholder(for: id, near: window.bounds) : nil
-        let cover = placeholder ?? makeCover(for: id)
+        let cover = placeholder ?? newCover(for: id)
         cover.windowID = window.id
         cover.expires = nil
         cover.coveringSince = now
@@ -1092,7 +1098,7 @@ final class CoverController {
 
         var list: [Cover] = []
         for frame in frames.prefix(4) {
-            let cover = makeCover(for: id)
+            let cover = newCover(for: id)
             cover.expires = expires
             cover.panel.setFrame(frame, display: true)
             cover.layout.update(for: frame.size)
@@ -1649,11 +1655,41 @@ final class CoverController {
     }
 
     private var allCovers: [Cover] {
-        Array(covers.values) + placeholders.values.flatMap { $0 } + curtains
+        Array(covers.values) + placeholders.values.flatMap { $0 } + curtains + Array(spares.values)
     }
 
     var hasVisibleCovers: Bool {
         allCovers.contains { !$0.isRemoving && !$0.isDormant && $0.panel.isVisible }
+    }
+
+    private var idsWithoutCover: Set<String> {
+        let covered = covers.values.filter { !$0.isRemoving }.map(\.bundleID)
+        return Set(engine.lockedRunningIDs).subtracting(covered).subtracting(placeholders.keys)
+    }
+
+    private func refreshSpares() {
+        guard !isRefreshingSpares, idsWithoutCover != Set(spares.keys) else { return }
+        isRefreshingSpares = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            MainActor.assumeIsolated { self?.prepareSpares() }
+        }
+    }
+
+    private func prepareSpares() {
+        isRefreshingSpares = false
+        let ids = idsWithoutCover
+        spares = spares.filter { ids.contains($0.key) }
+        for id in ids where spares[id] == nil {
+            let spare = makeCover(for: id)
+            let frame = lastFrames[id]?.first.map(ScreenGeometry.appKitFrame(fromWindowServer:)) ?? spare.panel.frame
+            spare.layout.update(for: frame.size)
+            spare.panel.setFrame(frame, display: true)
+            spares[id] = spare
+        }
+    }
+
+    private func newCover(for id: String) -> Cover {
+        spares.removeValue(forKey: id) ?? makeCover(for: id)
     }
 
     private func makeCover(for id: String) -> Cover {
