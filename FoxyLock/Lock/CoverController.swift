@@ -758,7 +758,7 @@ final class CoverController {
 
     private func orderBelowFrontApp(_ panel: NSPanel) {
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        if let front, front != ownPID, let windowID = tracker.frontWindow(of: front) {
+        if let front, front != ownPID, let windowID = tracker.frontWindow(of: front), tracker.isOnScreenNow(windowID) {
             panel.order(.below, relativeTo: Int(windowID))
         } else if let own = NSApp.windows.first(where: { !($0 is CoverPanel) && $0.isVisible && $0.level == .normal }) {
             panel.order(.below, relativeTo: own.windowNumber)
