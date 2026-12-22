@@ -17,8 +17,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.run()
     }
 
-    // MARK: Launch
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !handOffToRunningCopy() else { return }
 
@@ -54,7 +52,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Log.app.info("FoxyLock started, Accessibility \(AXIsProcessTrusted() ? "on" : "off", privacy: .public)")
     }
 
-    /// Leaves it to a copy of FoxyLock that is already running.
     private func handOffToRunningCopy() -> Bool {
         let me = NSRunningApplication.current
         guard let id = Bundle.main.bundleIdentifier else { return false }
@@ -77,8 +74,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
-    // MARK: Quitting
-
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if allowTermination || isSystemQuit || !SettingsStore.shared.settings.requireAuthToQuit {
             return .terminateNow
@@ -95,7 +90,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    /// Logging out, restarting or shutting down never waits for FoxyLock.
     private var isSystemQuit: Bool {
         if LockEngine.shared.systemEvents.isPoweringOff { return true }
         guard let event = NSAppleEventManager.shared().currentAppleEvent,
@@ -111,8 +105,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ActivityLog.shared.flush()
         Log.app.info("FoxyLock quit")
     }
-
-    // MARK: Commands
 
     func showSettings(pane: SettingsPane? = nil, app: String? = nil, addingApps: Bool = false) {
         Task {
@@ -153,8 +145,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pause(until: Date().addingTimeInterval(15 * 60))
         }
     }
-
-    // MARK: Main menu
 
     private func buildMainMenu() {
         let main = NSMenu()

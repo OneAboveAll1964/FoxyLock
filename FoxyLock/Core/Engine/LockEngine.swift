@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// What FoxyLock knows about one protected app right now.
 enum AppLockState: Equatable {
     case notRunning
     case locked(LockReason)
@@ -11,26 +10,16 @@ enum AppLockState: Equatable {
     case protectionOff
 }
 
-/// Decides which protected apps are locked.
-///
-/// Every protected app counts as locked until it is unlocked, and an unlock
-/// only lasts while the app keeps running. Quitting the app always ends it,
-/// so the next time the app opens it asks again; the lock rules add the
-/// other moments (switching away, inactivity, closing its windows, sleep…).
 final class LockEngine: ObservableObject {
     static let shared = LockEngine()
 
     struct Session: Equatable {
         var since: Date
         var method: UnlockMethod
-        /// When the app stopped being the frontmost app; `nil` while it's in front.
         var leftAt: Date?
     }
 
-    /// Unlocked apps by bundle ID. Every running protected app that isn't
-    /// here is locked.
     @Published private(set) var sessions: [String: Session] = [:]
-    /// Running protected apps by bundle ID.
     @Published private(set) var runningPIDs: [String: [pid_t]] = [:]
     @Published private(set) var lockReasons: [String: LockReason] = [:]
     @Published private(set) var lockedAt: [String: Date] = [:]
@@ -39,10 +28,7 @@ final class LockEngine: ObservableObject {
     private let ownPID = ProcessInfo.processInfo.processIdentifier
     private static let ownBundleID = Bundle.main.bundleIdentifier ?? "FoxyLock"
 
-    /// Called after anything that changes which apps are locked or running.
     var onChange: (() -> Void)?
-    /// Asked before quitting a locked app automatically; return `true` to wait
-    /// (for example while someone is unlocking it).
     var shouldDeferAutoQuit: ((String) -> Bool)?
 
     let systemEvents = SystemEventMonitor()
@@ -57,26 +43,14 @@ final class LockEngine: ObservableObject {
     private var lastSettings = AppSettings()
     private var lastProtected: Set<String> = []
 
-    /// The windows each running app showed on screen at the last check.
     private var shownWindows: [String: Set<CGWindowID>] = [:]
-    /// When an unlocked app's last window disappeared.
     private var windowsGoneAt: [String: Date] = [:]
-    /// The windows an unlocked app showed just before they all went away.
     private var goneWindows: [String: Set<CGWindowID>] = [:]
-    /// How long an app whose windows were closed for good gets to show a new
-    /// one before it locks, for apps that swap one window for another.
     private static let closeConfirmation: TimeInterval = 0.25
-    /// How long windows that still exist somewhere (minimized, hidden, kept by
-    /// the app or on another Space) must stay away before the app locks.
     private static let goneGrace: TimeInterval = 1
-    /// An app opened this recently may still swap a splash or sign-in window
-    /// for its main one, so its closed windows get the longer wait.
     private static let launchSettling: TimeInterval = 15
-    /// Apps that locked after being used and may be quit automatically.
     private var autoQuitCandidates: Set<String> = []
 
-    /// Processes that come to the front without the user leaving the app they
-    /// were using: system dialogs, Spotlight, the screenshot tool and so on.
     static let passThroughApps: Set<String> = [
         "com.apple.screencaptureui",
         "com.apple.LocalAuthentication.UIAgent",
@@ -97,8 +71,6 @@ final class LockEngine: ObservableObject {
 
     private init() {}
 
-    // MARK: Start
-
     func start() {
         guard !started else { return }
         started = true
@@ -111,7 +83,6 @@ final class LockEngine: ObservableObject {
         observe(center, NSWorkspace.didLaunchApplicationNotification) { engine, _ in engine.refreshRunning() }
         observe(center, NSWorkspace.didTerminateApplicationNotification) { engine, _ in engine.refreshRunning() }
 
-        // Fires as soon as an app registers, before it has drawn any window.
         runningObservation = NSWorkspace.shared.observe(\.runningApplications, options: [.new, .old]) { @Sendable [weak self] _, _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.refreshRunning() }
@@ -146,8 +117,6 @@ final class LockEngine: ObservableObject {
         })
     }
 
-    // MARK: State
-
     var isProtectionActive: Bool {
         settings.isProtectionEnabled && !settings.isPaused()
     }
@@ -156,7 +125,6 @@ final class LockEngine: ObservableObject {
         isProtectionActive && runningPIDs[id] != nil && sessions[id] == nil
     }
 
-    /// Running protected apps that are locked right now.
     var lockedRunningIDs: [String] {
         guard isProtectionActive else { return [] }
         return runningPIDs.keys.filter { sessions[$0] == nil }.sorted()
@@ -183,9 +151,6 @@ final class LockEngine: ObservableObject {
         return .locked(lockReasons[id] ?? .launched)
     }
 
-    // MARK: Locking
-
-    /// Locks one app. Does nothing when it is already locked.
     func lock(_ id: String, reason: LockReason) {
         guard sessions[id] != nil else { return }
         endSession(id, reason: reason)
@@ -194,7 +159,6 @@ final class LockEngine: ObservableObject {
         updateTick()
     }
 
-    /// Locks every unlocked app (the Lock All command and shortcut).
     func lockAll(reason: LockReason = .lockAll) {
         AuthGate.shared.revoke()
         let ids = Array(sessions.keys)
@@ -204,7 +168,6 @@ final class LockEngine: ObservableObject {
         updateTick()
     }
 
-    /// Locks the app in front, if it is protected.
     @discardableResult
     func lockFrontmost() -> Bool {
         guard let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, sessions[id] != nil else {
@@ -239,8 +202,6 @@ final class LockEngine: ObservableObject {
         lockedAt[id] = Date()
     }
 
-    // MARK: Unlocking
-
     func unlock(_ id: String, method: UnlockMethod) {
         guard isProtectionActive, runningPIDs[id] != nil, sessions[id] == nil else { return }
         let now = Date()
@@ -267,8 +228,6 @@ final class LockEngine: ObservableObject {
         windowsGoneAt[id] = nil
         autoQuitCandidates.remove(id)
     }
-
-    // MARK: Pause and protection
 
     func pause(until date: Date) {
         store.settings.pausedUntil = date
@@ -304,8 +263,6 @@ final class LockEngine: ObservableObject {
         for id in runningPIDs.keys { markLocked(id, reason: reason) }
     }
 
-    // MARK: Settings
-
     private func protectedIDs() -> Set<String> {
         Set(store.apps.lazy.filter { $0.isEnabled && Safety.canLock($0.bundleIdentifier) }.map(\.bundleIdentifier))
     }
@@ -330,8 +287,6 @@ final class LockEngine: ObservableObject {
         updateTick()
     }
 
-    // MARK: Running apps
-
     private func refreshRunning(initial: Bool = false) {
         let protected = protectedIDs()
         let newlyProtected = protected.subtracting(lastProtected)
@@ -350,13 +305,10 @@ final class LockEngine: ObservableObject {
 
         for (id, oldPIDs) in previous {
             let remaining = Set(next[id] ?? [])
-            // Any instance that quit ends the unlock, even if the app was
-            // reopened so quickly that it never looked closed.
             guard !Set(oldPIDs).isSubset(of: remaining) else { continue }
             if sessions[id] != nil, store.isAdded(id) {
                 record(.locked, id, detail: LockReason.quit.title)
             } else if lockReasons[id] == .windowsClosed, let at = lockedAt[id], Date().timeIntervalSince(at) < 2 {
-                // It locked as its windows closed on the way out: it quit.
                 ActivityLog.shared.amendLatest(for: id, detail: LockReason.windowsClosed.title, to: LockReason.quit.title)
             }
             sessions[id] = nil
@@ -386,18 +338,12 @@ final class LockEngine: ObservableObject {
         return !apps.isEmpty && apps.allSatisfy(\.isHidden)
     }
 
-    // MARK: Workspace events
-
     private func didActivate(_ app: NSRunningApplication) {
-        // FoxyLock itself counts only once one of its windows takes the
-        // keyboard (see enteredOwnWindow), not for its menu or a system prompt.
         guard app.processIdentifier != ownPID,
               let id = app.bundleIdentifier, !Self.passThroughApps.contains(id) else { return }
         switched(to: id)
     }
 
-    /// You're now using one of FoxyLock's windows: Settings, or the lock
-    /// screen of `lockedApp`. Leaving an app for it counts as switching away.
     func enteredOwnWindow(lockScreenOf lockedApp: String? = nil) {
         switched(to: lockedApp ?? Self.ownBundleID)
     }
@@ -428,7 +374,6 @@ final class LockEngine: ObservableObject {
         }
     }
 
-    /// Called by the window tracker whenever windows change.
     func windowsChanged() {
         let tracker = WindowTracker.shared
         let now = Date()
@@ -457,14 +402,8 @@ final class LockEngine: ObservableObject {
         }
     }
 
-    /// Locks an unlocked app whose windows all went away because you closed
-    /// them. Windows that are gone for good lock it almost at once. Windows that
-    /// still exist may only be hidden, minimized or on another Space, so those
-    /// get a moment to tell.
     private func windowsMayHaveClosed(_ id: String, now: Date = Date()) {
         guard windowsGoneAt[id] != nil, sessions[id] != nil else { return }
-        // The last poll can be up to half a second old: a window the app opened
-        // since then means it swapped windows rather than closed them.
         WindowTracker.shared.refresh()
         guard let gone = windowsGoneAt[id], sessions[id] != nil else { return }
         guard store.rules(for: id).whenWindowsClosed, !isHidden(id) else {
@@ -482,26 +421,19 @@ final class LockEngine: ObservableObject {
             return
         }
         windowsGoneAt[id] = nil
-        // Windows also vanish when you switch to another Space, which isn't closing them.
         guard abs(WindowTracker.shared.lastSpaceChange.timeIntervalSince(gone)) > 1.5 else { return }
         lock(id, reason: .windowsClosed)
     }
 
-    /// Whether the windows an app last showed no longer exist anywhere: closed,
-    /// rather than hidden, minimized, kept by the app or on another Space.
     private func windowsClosedForGood(_ id: String) -> Bool {
         guard let ids = goneWindows[id], !ids.isEmpty else { return false }
         return WindowTracker.shared.existingWindows(among: ids).isEmpty
     }
 
-    /// Whether the app opened so recently that it may still be swapping a
-    /// splash or sign-in window for its main one.
     private func isLaunching(_ id: String, now: Date) -> Bool {
         runningApplications(for: id).contains { ($0.launchDate ?? .distantPast) > now.addingTimeInterval(-Self.launchSettling) }
     }
 
-    /// Has the window tracker look more often while closing an unlocked app's
-    /// windows would lock it, so the lock follows the close at once.
     private func watchForClosing() {
         let watching = isProtectionActive && sessions.keys.contains { id in
             !(shownWindows[id] ?? []).isEmpty && store.rules(for: id).whenWindowsClosed
@@ -524,12 +456,9 @@ final class LockEngine: ObservableObject {
         }
     }
 
-    /// Locks apps whose rule says so when your Apple Watch moves away.
     func watchMovedAway() {
         lockApps(where: \.whenWatchLeaves, reason: .watchLeft)
     }
-
-    // MARK: Timers
 
     private var needsTick: Bool {
         if let until = settings.pausedUntil, until != .distantFuture { return true }
@@ -606,8 +535,6 @@ final class LockEngine: ObservableObject {
             Log.engine.info("Quit \(id, privacy: .public) after staying locked")
         }
     }
-
-    // MARK: Activity
 
     private func record(_ kind: ActivityEvent.Kind, _ id: String? = nil, detail: String? = nil) {
         let name = id.flatMap { store.app($0)?.name }
