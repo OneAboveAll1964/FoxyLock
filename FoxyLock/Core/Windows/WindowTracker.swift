@@ -1,45 +1,28 @@
 import AppKit
 import ApplicationServices
 
-/// An on-screen window that belongs to an app FoxyLock watches.
 nonisolated struct TrackedWindow: Equatable, Sendable {
     let id: CGWindowID
     let pid: pid_t
-    /// The window server level (0 = normal windows).
     let layer: Int
-    /// Global coordinates with the origin at the top-left of the main display.
     let bounds: CGRect
-    /// Position in the on-screen stack, 0 being the frontmost window.
     let order: Int
 
-    /// Normal windows large enough to be worth a full lock screen.
     var isMainCandidate: Bool { layer == 0 && bounds.width >= 200 && bounds.height >= 150 }
 }
 
-/// Follows the windows of watched apps: where they are and how they're stacked.
-///
-/// The window list is cheap to read (well under a millisecond), so the tracker
-/// polls it, faster while something is happening, and uses Accessibility
-/// notifications to react at once when FoxyLock has that permission.
 final class WindowTracker {
     static let shared = WindowTracker()
 
-    /// Called whenever watched windows or the stacking order change.
     var onChange: (() -> Void)?
-    /// Called the moment a watched app shows its windows or comes forward,
-    /// sooner than the workspace says so (needs Accessibility).
     var onAppShown: ((pid_t) -> Void)?
 
     private(set) var windowsByPID: [pid_t: [TrackedWindow]] = [:]
-    /// Front-to-back IDs of all on-screen windows, for z-order checks.
     private(set) var stack: [CGWindowID] = []
     private(set) var stackIndex: [CGWindowID: Int] = [:]
     private(set) var owners: [CGWindowID: pid_t] = [:]
     private(set) var layers: [CGWindowID: Int] = [:]
-    /// Where the window server shows FoxyLock's own windows right now. It
-    /// differs from their frames while macOS animates a Space switch.
     private(set) var ownBounds: [CGWindowID: CGRect] = [:]
-    /// The last time the active Space changed (windows then vanish without closing).
     private(set) var lastSpaceChange = Date.distantPast
 
     private var watched: Set<pid_t> = []
@@ -49,14 +32,11 @@ final class WindowTracker {
     private var timer: Timer?
     private var currentInterval: TimeInterval = 0
     private var axObservers: [pid_t: AXObserver] = [:]
-    /// Apps whose observers are being registered, off the main thread.
     private var pendingAXObservers: Set<pid_t> = []
-    /// How often registering an app's observers found it not answering yet.
     private var axObserverAttempts: [pid_t: Int] = [:]
     private let axQueue = DispatchQueue(label: "io.github.OneAboveAll1964.FoxyLock.observers", qos: .userInitiated)
     private var notificationTokens: [NSObjectProtocol] = []
     private let ownPID = ProcessInfo.processInfo.processIdentifier
-    /// The app each helper process works for, 0 when it works for none.
     private var hosts: [pid_t: pid_t] = [:]
 
     private init() {
@@ -76,10 +56,6 @@ final class WindowTracker {
         })
     }
 
-    // MARK: Configuration
-
-    /// Sets which processes to follow. `intensive` polls faster, used while
-    /// covers are on screen.
     func configure(watching pids: Set<pid_t>, intensive: Bool) {
         let pidsChanged = pids != watched
         watched = pids
@@ -91,15 +67,12 @@ final class WindowTracker {
         reschedule()
     }
 
-    /// Polls a little faster while closing an unlocked app's windows would lock
-    /// it, so the lock doesn't wait for the next look at the window list.
     func setAttentive(_ on: Bool) {
         guard on != attentive else { return }
         attentive = on
         reschedule()
     }
 
-    /// Polls at full speed for a moment, e.g. while an app launches or comes forward.
     func burst(_ seconds: TimeInterval) {
         let until = Date().addingTimeInterval(seconds)
         if until > burstUntil { burstUntil = until }
@@ -107,14 +80,10 @@ final class WindowTracker {
         reschedule()
     }
 
-    /// The windows of the given apps, front to back, including those that
-    /// helper processes show for them.
     func windows(for pids: [pid_t]) -> [TrackedWindow] {
         pids.flatMap { windowsByPID[$0] ?? [] }.sorted { $0.order < $1.order }
     }
 
-    /// Whether `upper` sits directly above `lower`, with only FoxyLock's own
-    /// windows in between.
     func isDirectlyAbove(_ upper: CGWindowID, _ lower: CGWindowID) -> Bool {
         guard let u = stackIndex[upper], let l = stackIndex[lower], u < l else { return false }
         guard l - u > 1 else { return true }
@@ -128,8 +97,6 @@ final class WindowTracker {
         stackIndex[id] != nil
     }
 
-    /// Whether the window server shows the window right now. The list read
-    /// at the last poll can be a moment behind, such as just after an app hides.
     func isOnScreenNow(_ id: CGWindowID) -> Bool {
         guard let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]])?.first else {
             return false
@@ -137,13 +104,10 @@ final class WindowTracker {
         return info[kCGWindowIsOnscreen as String] as? Bool ?? false
     }
 
-    /// The frontmost normal window of a process, if it shows one.
     func frontWindow(of pid: pid_t) -> CGWindowID? {
         stack.first { owners[$0] == pid && layers[$0] == 0 }
     }
 
-    /// Normal windows of these processes that exist but aren't on screen:
-    /// hidden, minimized, on another Space, or never shown.
     func hiddenWindows(of pids: Set<pid_t>) -> [TrackedWindow] {
         guard !pids.isEmpty,
               let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else { return [] }
@@ -158,8 +122,6 @@ final class WindowTracker {
         }
     }
 
-    /// Which of these windows still exist, on screen or not (hidden,
-    /// minimized or on another Space).
     func existingWindows(among ids: Set<CGWindowID>) -> Set<CGWindowID> {
         guard !ids.isEmpty,
               let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else { return [] }
@@ -170,15 +132,12 @@ final class WindowTracker {
         return found
     }
 
-    /// Whether a window still exists anywhere (another Space, minimized, hidden).
     func exists(_ id: CGWindowID) -> Bool {
         guard let list = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]] else {
             return false
         }
         return !list.isEmpty
     }
-
-    // MARK: Polling
 
     private var desiredInterval: TimeInterval {
         if watched.isEmpty { return 0 }
@@ -207,7 +166,6 @@ final class WindowTracker {
         self.timer = timer
     }
 
-    /// Reads the window list now and reports any change.
     func refresh() {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         let list = (CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]) ?? []
@@ -264,8 +222,6 @@ final class WindowTracker {
         if changed { onChange?() }
     }
 
-    /// The watched app a window owner belongs to: the app itself, or the app
-    /// that a helper such as an Open and Save dialog or Quick Look works for.
     private func host(of pid: pid_t) -> pid_t? {
         if watched.contains(pid) { return pid }
         let host: pid_t
@@ -278,9 +234,6 @@ final class WindowTracker {
         return host != pid && watched.contains(host) ? host : nil
     }
 
-    // MARK: Accessibility notifications
-
-    /// Whether macOS lets FoxyLock read other apps' windows instantly.
     static var hasAccessibilityAccess: Bool { AXIsProcessTrusted() }
 
     private static let axNotifications: [String] = [
@@ -296,8 +249,6 @@ final class WindowTracker {
         kAXApplicationActivatedNotification,
     ]
 
-    /// Starts the Accessibility observers once you allow FoxyLock, or drops
-    /// them when you take it away.
     func accessibilityChanged() {
         if !Self.hasAccessibilityAccess {
             for observer in axObservers.values {
@@ -322,9 +273,6 @@ final class WindowTracker {
             pendingAXObservers.insert(pid)
             let observer = SendableObserver(value: created)
             let names = Self.axNotifications
-            // Each registration waits for the app to answer, and an app that's
-            // still launching takes a while: meanwhile the main thread has its
-            // lock screen to put up.
             axQueue.async {
                 let element = AXUIElementCreateApplication(pid)
                 AXUIElementSetMessagingTimeout(element, 2)
@@ -342,7 +290,6 @@ final class WindowTracker {
         pendingAXObservers.remove(pid)
         guard watched.contains(pid), Self.hasAccessibilityAccess, axObservers[pid] == nil else { return }
         guard answered else {
-            // Not answering yet: try again in a second, a few times.
             let attempts = (axObserverAttempts[pid] ?? 0) + 1
             axObserverAttempts[pid] = attempts
             if attempts < 5 {
@@ -364,7 +311,6 @@ final class WindowTracker {
     }
 }
 
-/// An observer on its way between the main thread and the queue that registers it.
 nonisolated private struct SendableObserver: @unchecked Sendable {
     let value: AXObserver
 }
@@ -378,8 +324,6 @@ private let windowTrackerAXCallback: AXObserverCallback = { _, element, name, _ 
     }
 }
 
-/// Converts between the window server's top-left coordinates and AppKit's
-/// bottom-left screen coordinates.
 nonisolated enum ScreenGeometry {
     static func appKitFrame(fromWindowServer rect: CGRect) -> NSRect {
         let mainHeight = NSScreen.screens.first?.frame.height ?? rect.maxY
@@ -396,7 +340,6 @@ nonisolated enum ScreenGeometry {
             && abs(a.width - b.width) <= tolerance && abs(a.height - b.height) <= tolerance
     }
 
-    /// The screen showing most of `rect` (AppKit coordinates).
     static func screen(containing rect: NSRect) -> NSScreen? {
         var best: (NSScreen, CGFloat)?
         for screen in NSScreen.screens {
