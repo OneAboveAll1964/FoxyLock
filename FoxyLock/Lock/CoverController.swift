@@ -1463,7 +1463,14 @@ final class CoverController {
     }
 
     private func raiseCovers(of id: String) {
-        for cover in covers.values where cover.bundleID == id && !cover.isRemoving {
+        let own = covers.values
+            .filter { $0.bundleID == id && !$0.isRemoving }
+            .sorted { stackPosition($0) > stackPosition($1) }
+        for cover in own where !cover.isDormant && cover.panel.isVisible && cover.panel.isOnActiveSpace {
+            let level = max(cover.panel.level.rawValue, NSWindow.Level.floating.rawValue)
+            WindowOrder.bringForward(cover.panel.windowNumber, to: level)
+        }
+        for cover in own {
             if cover.isDormant {
                 wake(cover)
                 continue

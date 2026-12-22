@@ -11,6 +11,21 @@ enum SkyLight {
     }
 }
 
+enum WindowOrder {
+    private typealias SetLevel = @convention(c) (Int32, UInt32, Int32) -> Int32
+    private typealias Order = @convention(c) (Int32, UInt32, Int32, UInt32) -> Int32
+
+    private static let setLevel = SkyLight.function("SLSSetWindowLevel", as: SetLevel.self)
+    private static let order = SkyLight.function("SLSOrderWindow", as: Order.self)
+    private static let above: Int32 = 1
+
+    static func bringForward(_ window: Int, to level: Int) {
+        guard let connection = SkyLight.connection, let setLevel, let order, let id = UInt32(exactly: window),
+              setLevel(connection, id, Int32(level)) == 0 else { return }
+        _ = order(connection, id, above, 0)
+    }
+}
+
 enum ScreenUpdates {
     private typealias Change = @convention(c) (Int32) -> Int32
 
