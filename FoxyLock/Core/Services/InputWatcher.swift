@@ -62,6 +62,13 @@ final class InputWatcher {
         return lastClickElsewhere.flatMap { now - $0.time < seconds ? $0.location : nil }
     }
 
+    func wasElsewhere(within seconds: TimeInterval) -> Bool {
+        let lastKey = now - CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+        let typedElsewhereAt = lastKey > typedAt + 0.2 ? lastKey : 0
+        let lastElsewhere = max(typedElsewhereAt, lastClickElsewhere?.time ?? 0)
+        return lastElsewhere > typedAt && now - lastElsewhere < seconds
+    }
+
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     private var isClickingElsewhere: Bool {

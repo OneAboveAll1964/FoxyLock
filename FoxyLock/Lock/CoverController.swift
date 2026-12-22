@@ -83,6 +83,7 @@ final class CoverController {
 
     private(set) var focusedApp: String?
     private var awaitedApp: String?
+    private var openingFromLockScreen: (app: pid_t, lockScreen: String)?
     private var arrivalDeadline = Date.distantPast
     private var promptsOnArrival: String?
 
@@ -158,6 +159,8 @@ final class CoverController {
         let workspace = NSWorkspace.shared.notificationCenter
         observeApp(workspace, NSWorkspace.didActivateApplicationNotification) { $0.appActivated($1) }
         observeApp(workspace, NSWorkspace.didDeactivateApplicationNotification) { $0.appDeactivated($1) }
+        observeApp(workspace, NSWorkspace.willLaunchApplicationNotification) { $0.appLaunching($1) }
+        observeApp(workspace, NSWorkspace.didLaunchApplicationNotification) { $0.appLaunched($1) }
         observeApp(workspace, NSWorkspace.didUnhideApplicationNotification) { $0.appUnhidden($1) }
         observeApp(workspace, NSWorkspace.didHideApplicationNotification) { $0.appHidden($1) }
         tokens.append(workspace.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
@@ -1308,6 +1311,43 @@ final class CoverController {
 
     private func resignedActive() {
         if handedOver { scheduleSync(after: 0.05) }
+    }
+
+    private func appLaunching(_ app: NSRunningApplication) {
+        guard focusedApp != nil, NSApp.isActive, app.activationPolicy == .regular else { return }
+        guard !input.wasElsewhere(within: 1.5) else {
+            letForward(app)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.input.wasElsewhere(within: 2) else { return }
+                self.letForward(app)
+            }
+        }
+    }
+
+    private func letForward(_ app: NSRunningApplication) {
+        guard let focused = focusedApp, NSApp.isActive, !app.isTerminated else { return }
+        openingFromLockScreen = (app.processIdentifier, focused)
+        keyCover(for: focused)?.panel.makeFirstResponder(nil)
+        if app.isFinishedLaunching { appLaunched(app) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            MainActor.assumeIsolated { self?.stopOpening(app.processIdentifier) }
+        }
+    }
+
+    private func appLaunched(_ app: NSRunningApplication) {
+        guard let opening = openingFromLockScreen, opening.app == app.processIdentifier,
+              opening.lockScreen == focusedApp, NSApp.isActive else { return }
+        NSApp.yieldActivation(to: app)
+        if !app.activate(from: .current) { stopOpening(app.processIdentifier) }
+    }
+
+    private func stopOpening(_ pid: pid_t) {
+        guard let opening = openingFromLockScreen, opening.app == pid else { return }
+        openingFromLockScreen = nil
+        if opening.lockScreen == focusedApp, NSApp.isActive { models[opening.lockScreen]?.requestPasswordFocus() }
     }
 
     private var handedOver: Bool {
