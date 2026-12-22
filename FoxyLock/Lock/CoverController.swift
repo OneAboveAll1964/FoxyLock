@@ -70,7 +70,6 @@ final class CoverController {
         let cover: Cover
         let above: [CGWindowID]
         let below: [CGWindowID]
-        let visible: [CGRect]
     }
 
     private struct OrderBeforeActivation {
@@ -367,10 +366,11 @@ final class CoverController {
 
     private func noteOrderBeforeActivation() {
         guard NSApp.activationPolicy() == .regular else { return }
-        let positions = positionsBelowOthers()
+        let stack = tracker.normalWindowsNow()
+        let positions = positionsBelowOthers(in: stack)
         guard !positions.isEmpty else { return }
         orderBeforeActivation = OrderBeforeActivation(positions: positions, start: Date())
-        clipToVisibleParts(positions)
+        clip(positions.map(\.cover), in: stack)
     }
 
     private func restoreOrderAfterActivation() {
@@ -381,10 +381,19 @@ final class CoverController {
         }
     }
 
-    private func clipToVisibleParts(_ positions: [StandInPosition]) {
-        let clips = Dictionary(positions.map { ($0.cover.panel.windowNumber, Optional($0.visible)) }, uniquingKeysWith: { $1 })
-        clippedWindows.formUnion(clips.keys)
-        WindowClip.set(clips)
+    private func clip(_ covers: [Cover], in stack: [TrackedWindow]) {
+        let clips = covers.compactMap { cover -> (Int, [CGRect]?)? in
+            let window = cover.panel.windowNumber
+            guard cover.panel.occlusionState.contains(.visible) else { return (window, []) }
+            guard !isShowingWindows(cover.bundleID),
+                  let index = stack.firstIndex(where: { Int($0.id) == window }) else { return nil }
+            let withShadow = stack[index].bounds.insetBy(dx: -100, dy: -100)
+            let covering = stack[..<index].filter { $0.alpha > 0.9 }.map(\.bounds)
+            return (window, ScreenGeometry.visibleParts(of: withShadow, under: covering))
+        }
+        guard !clips.isEmpty else { return }
+        clippedWindows.formUnion(clips.map(\.0))
+        WindowClip.set(Dictionary(clips, uniquingKeysWith: { $1 }))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             MainActor.assumeIsolated { self?.unclip() }
         }
@@ -406,7 +415,7 @@ final class CoverController {
     }
 
     private func positionsBelowOthers(in stack: [TrackedWindow]? = nil) -> [StandInPosition] {
-        standInPositions(in: stack).map { StandInPosition(cover: $0.cover, above: $0.above, below: [], visible: $0.visible) }
+        standInPositions(in: stack).map { StandInPosition(cover: $0.cover, above: $0.above, below: []) }
     }
 
     func keepOrder(during change: () -> Void) {
@@ -427,8 +436,7 @@ final class CoverController {
         return stack.enumerated().compactMap { index, window in
             guard let cover = panels[window.id] else { return nil }
             return StandInPosition(cover: cover, above: stack[..<index].map(\.id),
-                                   below: stack[(index + 1)...].filter { $0.pid != ownPID }.map(\.id),
-                                   visible: ScreenGeometry.visibleParts(of: window.bounds, under: stack[..<index].filter { $0.alpha > 0.9 }.map(\.bounds)))
+                                   below: stack[(index + 1)...].filter { $0.pid != ownPID }.map(\.id))
         }
     }
 
