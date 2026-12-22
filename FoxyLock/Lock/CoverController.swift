@@ -1203,7 +1203,10 @@ final class CoverController {
             clickedPromptFrame = Self.frame(ofWindowsOf: app.processIdentifier)
         }
         if app.processIdentifier == ownPID {
-            if focusedApp == nil { frontmostID = nil }
+            if focusedApp == nil {
+                previousID = frontmostID ?? previousID
+                frontmostID = nil
+            }
             if let cameFrom, Self.promptAgents.contains(cameFrom) { input.tookFront() }
             scheduleSync(after: 0)
             return
