@@ -1777,8 +1777,17 @@ final class CoverController {
             let frame = lastFrames[id]?.first.map(ScreenGeometry.appKitFrame(fromWindowServer:)) ?? spare.panel.frame
             spare.layout.update(for: frame.size)
             spare.panel.setFrame(frame, display: true)
+            drawAhead(spare)
             spares[id] = spare
         }
+    }
+
+    private func drawAhead(_ cover: Cover) {
+        cover.panel.alphaValue = 0
+        cover.panel.orderBack(nil)
+        showNow()
+        cover.panel.orderOut(nil)
+        cover.panel.alphaValue = 1
     }
 
     private func newCover(for id: String) -> Cover {
