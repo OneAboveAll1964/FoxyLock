@@ -59,7 +59,10 @@ final class CoverController {
     private static let promptAgents: Set<String> = ["com.apple.LocalAuthentication.UIAgent", "com.apple.SecurityAgent"]
     private var clickedPromptFrame: CGRect?
     private var lastFrames: [String: [CGRect]] = [:]
-    private var parked: Set<String> = []
+    private var parked: Set<String> = [] {
+        didSet { if parked != oldValue { saveParked() } }
+    }
+    private var leftHidden: Set<String> = []
     private var unhiddenAt: [String: Date] = [:]
     private var hideRequestedAt: [String: Date] = [:]
     private var activatedAt: [String: Date] = [:]
@@ -81,7 +84,6 @@ final class CoverController {
     private var listingAskedAt: [String: Date] = [:]
     private var comingForwardSince: [String: Date] = [:]
     private static let settleDelay: TimeInterval = 0.3
-    private var lastAdoptionCheck = Date.distantPast
     private var tokens: [NSObjectProtocol] = []
     private var cancellables: Set<AnyCancellable> = []
     private var scheduledSync: DispatchWorkItem?
@@ -93,6 +95,7 @@ final class CoverController {
     private let ownPID = ProcessInfo.processInfo.processIdentifier
 
     private static let framesKey = "coverFrames.v1"
+    private static let parkedKey = "hiddenApps.v1"
     private static let rehideDelay: TimeInterval = 0.35
     private static var cornerRadius: CGFloat {
         if #available(macOS 26.0, *) { return 16 }
@@ -103,6 +106,7 @@ final class CoverController {
 
     func start() {
         lastFrames = Self.loadFrames()
+        leftHidden = Set(UserDefaults.standard.stringArray(forKey: Self.parkedKey) ?? [])
         frontmostID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
 
         let workspace = NSWorkspace.shared.notificationCenter
@@ -331,7 +335,7 @@ final class CoverController {
         for (windowID, cover) in covers where !seen.contains(windowID) {
             handleMissing(cover, windowID: windowID, now: now)
         }
-        adoptHiddenApps(now: now)
+        adoptHiddenApps()
         arrangeStandIns(now: now)
         updateCurtainFrames()
         parkApps(now: now)
@@ -607,16 +611,14 @@ final class CoverController {
         }
     }
 
-    private func adoptHiddenApps(now: Date) {
-        guard now.timeIntervalSince(lastAdoptionCheck) > 1 else { return }
-        lastAdoptionCheck = now
+    private func adoptHiddenApps() {
+        guard !leftHidden.isEmpty else { return }
         let candidates = engine.lockedRunningIDs.filter { id in
             let apps = engine.runningApplications(for: id)
-            return keepsHidden(id) && !parked.contains(id) && !unparkable.contains(id)
-                && placeholders[id] == nil && !(lastFrames[id] ?? []).isEmpty
-                && !apps.isEmpty && apps.allSatisfy(\.isHidden)
-                && !covers.values.contains { $0.bundleID == id && !$0.isRemoving }
+            return leftHidden.contains(id) && keepsHidden(id) && !apps.isEmpty && apps.allSatisfy(\.isHidden)
         }
+        leftHidden.removeAll()
+        defer { saveParked() }
         guard !candidates.isEmpty else { return }
         let hidden = tracker.hiddenWindows(of: Set(candidates.flatMap { engine.pids(for: $0) }))
         for id in candidates {
@@ -638,6 +640,10 @@ final class CoverController {
             }
             parked.insert(id)
         }
+    }
+
+    private func saveParked() {
+        UserDefaults.standard.set(parked.sorted(), forKey: Self.parkedKey)
     }
 
     private func stackPosition(_ cover: Cover) -> Int {
