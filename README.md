@@ -32,7 +32,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/lock-screen.png" width="840" alt="A locked TextEdit window covered by FoxyLock's lock screen, with its window buttons and a password field">
+  <img src="docs/screenshots/lock-screen.png" width="840" alt="A locked TextEdit window covered by FoxyLock's lock screen, with its window buttons, Unlock with Touch ID and a password field">
 </p>
 
 ## Why FoxyLock
@@ -44,7 +44,7 @@ Your Mac is open on the desk, and WhatsApp is open on your Mac. FoxyLock puts a 
 ### Locks just the app
 
 - **Per-window lock screens** that follow the app's windows as they move, resize, change Spaces or go full screen.
-- **Real window buttons** on every lock screen: close, hide or zoom the locked window, drag it by its top edge, or quit the app with ⌘Q, all without unlocking it.
+- **Window buttons** on every lock screen: close, hide or zoom the locked window, drag it by its top edge, or quit the app with ⌘Q, all without unlocking it.
 - **Nothing peeks through.** Locked apps are kept hidden in the background, so Mission Control, App Exposé, window previews and screen sharing show only their lock screens.
 - **Helpers are covered too**: Open and Save dialogs, Quick Look and other windows a locked app shows through another process.
 - **Three lock styles**: cover the app's windows, hide the app until it's unlocked, or cover the whole screen.
@@ -73,7 +73,7 @@ Quitting a protected app always locks it, and so does restarting FoxyLock. Rules
 
 ### Feels like part of macOS
 
-- Settings in the style of System Settings, a menu bar menu with every app's state, and a lock screen in a Frosted, Dark or Solid style that follows Light and Dark Mode.
+- Settings in the style of System Settings, a menu bar menu with every app's state, and a lock screen in a Frosted, Dark or Solid style that picks up the app's colors and follows Light and Dark Mode.
 - Global keyboard shortcuts, with no extra permission needed.
 - Pause protection for a while, until tomorrow or until you resume it.
 - FoxyLock can protect itself: opening its settings, pausing protection and quitting can ask for authentication.
@@ -149,6 +149,7 @@ FoxyLock makes no network connections. It has no updater, analytics, accounts or
 
 - **Notifications** come from macOS, not the app, so their banners can show message previews while an app is locked. Set the app's previews to *When Unlocked* or *Never* in System Settings › Notifications, or let FoxyLock quit the app while it's locked.
 - **You can't lock yourself out.** Terminal, Activity Monitor, System Settings and other system tools can never be locked.
+- **Lock screens never show a blurred copy of the window.** That would take Screen Recording, which FoxyLock never asks for, so Frosted and Dark use the colors of the app's icon instead.
 - **An app lock is not encryption.** Anyone who can quit processes as you can stop FoxyLock, so keep a login password and FileVault on, and turn on *Ask before quitting FoxyLock*.
 - **Stage Manager** shows small live thumbnails of other apps. Use the Hide App style for apps you lock while using Stage Manager.
 - **Minimized windows** keep their own picture in the Dock, where no lock screen can cover it. Close a locked app's windows instead of minimizing them.
