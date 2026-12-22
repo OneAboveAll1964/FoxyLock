@@ -92,6 +92,7 @@ final class CoverController {
     private var isRefreshingSpares = false
     private var models: [String: UnlockModel] = [:]
     private var frontmostID: String?
+    private var movedOnAt = Date.distantPast
     private var lastActivatedID: String?
     private static let promptAgents: Set<String> = ["com.apple.LocalAuthentication.UIAgent", "com.apple.SecurityAgent"]
     private var clickedPromptFrame: CGRect?
@@ -458,7 +459,7 @@ final class CoverController {
         var showingWindows = false
 
         for id in engine.lockedRunningIDs {
-            let windows = tracker.windows(for: engine.pids(for: id))
+            let windows = isVanishing(id) ? [] : tracker.windows(for: engine.pids(for: id))
             let raised = isRaised(id)
             if !windows.isEmpty && !overviewIsOpen { rememberFrames(windows, for: id, now: now) }
             if !windows.isEmpty { showingWindows = true }
@@ -711,13 +712,17 @@ final class CoverController {
     }
 
     private func hasReturned(_ id: String) -> Bool {
-        guard parked.contains(id), isShowingWindows(id) else { return false }
-        guard let requested = hideRequestedAt[id] else { return true }
-        return (unhiddenAt[id] ?? .distantPast) > requested || Date().timeIntervalSince(requested) > 1
+        guard parked.contains(id), isShowingWindows(id), let returned = unhiddenAt[id] else { return false }
+        return returned > max(hideRequestedAt[id] ?? .distantPast, movedOnAt)
     }
 
     private func isComingForward(_ id: String) -> Bool {
-        comingForwardSince[id].map { Date().timeIntervalSince($0) < 1 } ?? false
+        comingForwardSince[id].map { $0 > movedOnAt && Date().timeIntervalSince($0) < 1 } ?? false
+    }
+
+    private func isVanishing(_ id: String) -> Bool {
+        guard parked.contains(id), !isShowingWindows(id), let hidden = hiddenAt[id] else { return false }
+        return Date().timeIntervalSince(hidden) < 0.25
     }
 
     private func isShowingWindows(_ id: String) -> Bool {
@@ -1212,7 +1217,7 @@ final class CoverController {
             takeFrontBack()
             return
         }
-        frontmostID = id
+        cameToFront(id)
         if engine.isLocked(id) {
             putAway.remove(id)
             if app.isHidden { expectWindows(of: id) }
@@ -1303,7 +1308,7 @@ final class CoverController {
             if !parked.contains(id) { hiddenForOverview.insert(id) }
             return
         }
-        if parked.contains(id) { unhiddenAt[id] = Date() }
+        unhiddenAt[id] = Date()
         expectWindows(of: id)
         anticipateWindows(of: id)
         tracker.burst(1)
@@ -1313,6 +1318,7 @@ final class CoverController {
     private func appShown(_ pid: pid_t) {
         guard let id = engine.runningPIDs.first(where: { $0.value.contains(pid) })?.key,
               engine.isLocked(id) else { return }
+        if let shown = unhiddenAt[id], shown > (hiddenAt[id] ?? .distantPast) { return }
         comingForwardSince[id] = Date()
         raiseCovers(of: id)
         anticipateWindows(of: id)
@@ -1375,6 +1381,11 @@ final class CoverController {
             next.panel.makeKeyAndOrderFront(nil)
             models[id]?.requestPasswordFocus()
         }
+    }
+
+    private func cameToFront(_ id: String) {
+        movedOnAt = Date()
+        frontmostID = id
     }
 
     private func handFrontOn() {
@@ -1458,6 +1469,7 @@ final class CoverController {
     }
 
     private func leaveFocus() {
+        movedOnAt = Date()
         guard let focused = focusedApp else { return }
         models[focused]?.cancelPrompt()
         focusedApp = nil
@@ -1487,7 +1499,7 @@ final class CoverController {
 
     private func coverClicked(_ id: String) {
         guard focusedApp != id, engine.isLocked(id) else { return }
-        frontmostID = id
+        cameToFront(id)
         raiseCovers(of: id)
         focus(id, prompt: true)
     }
