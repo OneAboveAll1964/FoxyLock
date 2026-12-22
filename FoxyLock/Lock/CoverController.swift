@@ -472,6 +472,13 @@ final class CoverController {
         } else if !panel.isVisible
                     || (!panel.isOnActiveSpace && !settlingSpaces)
                     || !tracker.isDirectlyAbove(CGWindowID(panel.windowNumber), window.id) {
+            // Ordered against a window that has just gone, such as one whose app
+            // FoxyLock just hid, the lock screen would land in front of every
+            // other window, over the app you switched to.
+            guard tracker.isOnScreenNow(window.id) else {
+                scheduleSync(after: 0.05)
+                return
+            }
             if panel.isVisible && !panel.isOnActiveSpace && !settlingSpaces { panel.orderOut(nil) }
             panel.order(.above, relativeTo: Int(window.id))
             cover.lastPlaced = now

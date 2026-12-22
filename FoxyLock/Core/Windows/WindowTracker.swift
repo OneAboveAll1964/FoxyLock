@@ -128,6 +128,15 @@ final class WindowTracker {
         stackIndex[id] != nil
     }
 
+    /// Whether the window server shows the window right now. The list read
+    /// at the last poll can be a moment behind, such as just after an app hides.
+    func isOnScreenNow(_ id: CGWindowID) -> Bool {
+        guard let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]])?.first else {
+            return false
+        }
+        return info[kCGWindowIsOnscreen as String] as? Bool ?? false
+    }
+
     /// The frontmost normal window of a process, if it shows one.
     func frontWindow(of pid: pid_t) -> CGWindowID? {
         stack.first { owners[$0] == pid && layers[$0] == 0 }
