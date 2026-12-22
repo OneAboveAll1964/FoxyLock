@@ -2,18 +2,12 @@ import AppKit
 import LocalAuthentication
 import OpenDirectory
 
-/// The result of one authentication attempt.
 enum AuthOutcome: Equatable {
     case success(UnlockMethod)
-    /// The user dismissed the prompt.
     case cancelled
-    /// The prompt closed without an answer: FoxyLock or macOS took it away.
     case interrupted
-    /// The user asked to type a password instead.
     case fallback
-    /// The password or fingerprint was wrong. Counts as a failed attempt.
     case rejected(String)
-    /// Nothing could be checked (too many attempts, Touch ID unavailable…).
     case unavailable(String)
 
     var message: String? {
@@ -24,7 +18,6 @@ enum AuthOutcome: Equatable {
     }
 }
 
-/// Talks to LocalAuthentication and checks typed passwords.
 final class Authenticator {
     static let shared = Authenticator()
 
@@ -33,13 +26,10 @@ final class Authenticator {
 
     private var settings: AppSettings { SettingsStore.shared.settings }
 
-    // MARK: Capabilities
-
     var biometryAvailable: Bool {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
     }
 
-    /// Touch ID hardware exists (it may still be locked out or have no fingers enrolled).
     var hasBiometricHardware: Bool {
         let context = LAContext()
         var error: NSError?
@@ -53,24 +43,18 @@ final class Authenticator {
 
     var hasAppPassword: Bool { PasswordStore.shared.isSet }
 
-    /// Whether the lock screen can offer the Touch ID / Apple Watch button.
     var canUseBiometricPrompt: Bool {
         (settings.allowTouchID && biometryAvailable) || (settings.allowAppleWatch && watchAvailable)
     }
 
-    /// Whether the lock screen shows a password field.
     var acceptsTypedPassword: Bool {
         hasAppPassword || acceptsMacPassword
     }
 
-    /// The Mac password also works whenever nothing else could unlock, so no
-    /// combination of settings, and no closed lid hiding the Touch ID
-    /// sensor, can lock you out of your apps.
     var acceptsMacPassword: Bool {
         settings.allowMacPassword || (!hasAppPassword && !canUseBiometricPrompt)
     }
 
-    /// The label for the biometric button.
     var biometricTitle: String {
         let touchID = settings.allowTouchID && biometryAvailable
         let watch = settings.allowAppleWatch && watchAvailable
@@ -85,9 +69,6 @@ final class Authenticator {
         settings.allowTouchID && biometryAvailable ? "touchid" : "applewatch"
     }
 
-    // MARK: Biometrics
-
-    /// A fresh context; pass it to an embedded Touch ID view before evaluating.
     func makeContext() -> LAContext {
         let context = LAContext()
         context.localizedCancelTitle = "Cancel"
@@ -95,7 +76,6 @@ final class Authenticator {
         return context
     }
 
-    /// Asks for Touch ID or Apple Watch.
     func evaluateBiometrics(reason: String, context: LAContext? = nil) async -> AuthOutcome {
         if let message = throttle.blockedMessage { return .unavailable(message) }
 
@@ -122,12 +102,9 @@ final class Authenticator {
         return outcome(for: error)
     }
 
-    /// Asks for Touch ID, Apple Watch or the Mac password in the system dialog.
-    /// Used for sensitive actions such as opening Settings or quitting.
     func evaluateDeviceOwner(reason: String) async -> AuthOutcome {
         let probe = LAContext()
         guard probe.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
-            // No login password and no Touch ID: nothing can be checked.
             return .success(.systemPrompt)
         }
         cancel()
@@ -138,16 +115,11 @@ final class Authenticator {
         return success ? .success(.systemPrompt) : outcome(for: error)
     }
 
-    /// Dismisses a prompt that is still showing.
     func cancel() {
         activeContext?.invalidate()
         activeContext = nil
     }
 
-    // MARK: Typed passwords
-
-    /// Checks a typed password against the FoxyLock password and, if allowed,
-    /// the Mac login password.
     func verifyTypedPassword(_ password: String) async -> AuthOutcome {
         if let message = throttle.blockedMessage { return .unavailable(message) }
         guard !password.isEmpty else { return .unavailable("Enter your password.") }
@@ -168,8 +140,6 @@ final class Authenticator {
         throttle.recordFailure(limit: settings.attemptsBeforeDelay)
         return .rejected(throttle.blockedMessage ?? "Incorrect password.")
     }
-
-    // MARK: Private
 
     nonisolated private static func evaluate(_ context: LAContext, policy: LAPolicy, reason: String) async -> (Bool, Error?) {
         await withCheckedContinuation { continuation in
@@ -216,7 +186,6 @@ final class Authenticator {
     }
 }
 
-/// Makes you wait after too many failed attempts in a row.
 final class AttemptThrottle {
     private(set) var consecutiveFailures = 0
     private(set) var blockedUntil: Date?
@@ -253,9 +222,6 @@ final class AttemptThrottle {
     }
 }
 
-/// Guards sensitive actions (opening Settings, pausing, quitting) behind the
-/// system authentication dialog, with a short grace period so you aren't
-/// asked twice in a row.
 final class AuthGate {
     static let shared = AuthGate()
 
@@ -279,7 +245,6 @@ final class AuthGate {
         return false
     }
 
-    /// Forgets the grace period, for example after Lock All.
     func revoke() {
         lastSuccess = nil
     }

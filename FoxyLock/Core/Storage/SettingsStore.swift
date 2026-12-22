@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// Holds the user's settings and protected apps and saves every change.
 final class SettingsStore: ObservableObject {
     static let shared = SettingsStore()
 
@@ -26,8 +25,6 @@ final class SettingsStore: ObservableObject {
         apps = Self.load([ProtectedApp].self, key: Key.apps, from: defaults) ?? []
     }
 
-    // MARK: Lookup
-
     func app(_ bundleID: String) -> ProtectedApp? {
         apps.first { $0.bundleIdentifier == bundleID }
     }
@@ -43,8 +40,6 @@ final class SettingsStore: ObservableObject {
     func isAdded(_ bundleID: String) -> Bool {
         app(bundleID) != nil
     }
-
-    // MARK: Changes
 
     @discardableResult
     func addApp(bundleIdentifier: String, name: String, path: String) -> Bool {
@@ -67,8 +62,6 @@ final class SettingsStore: ObservableObject {
         change(&app)
         apps[index] = app
     }
-
-    // MARK: Persistence
 
     private func save<T: Encodable>(_ value: T, key: String) {
         do {

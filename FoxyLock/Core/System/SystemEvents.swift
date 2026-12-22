@@ -1,7 +1,6 @@
 import AppKit
 import CoreGraphics
 
-/// Mac-wide moments that can lock apps.
 nonisolated enum SystemEvent: Sendable {
     case willSleep
     case didWake
@@ -15,12 +14,9 @@ nonisolated enum SystemEvent: Sendable {
     case willPowerOff
 }
 
-/// Reports sleep, screen lock, the screen saver, display sleep, fast user
-/// switching and shutdown.
 final class SystemEventMonitor {
     var onEvent: ((SystemEvent) -> Void)?
 
-    /// The Mac is logging out, restarting or shutting down.
     private(set) var isPoweringOff = false
     private(set) var isScreenLocked = false
 
@@ -67,7 +63,6 @@ final class SystemEventMonitor {
     }
 }
 
-/// How long the Mac has gone without keyboard, mouse or trackpad input.
 nonisolated enum IdleMonitor {
     private static let anyInput = CGEventType(rawValue: ~0) ?? .mouseMoved
 

@@ -2,11 +2,6 @@ import CommonCrypto
 import Foundation
 import Security
 
-/// Stores the optional FoxyLock password as a salted PBKDF2-SHA256 hash.
-///
-/// Only the hash is kept, in a private file in Application Support, so the
-/// password itself can never be read back and no Keychain prompt appears when
-/// the app is rebuilt.
 final class PasswordStore {
     static let shared = PasswordStore()
 
@@ -30,7 +25,6 @@ final class PasswordStore {
 
     var isSet: Bool { cached != nil }
 
-    /// Saves a new password. Returns a message when the password can't be used.
     @discardableResult
     func setPassword(_ password: String) -> String? {
         guard password.count >= Self.minimumLength else {
@@ -58,7 +52,6 @@ final class PasswordStore {
         cached = nil
     }
 
-    /// Checks a typed password. Runs the slow hash off the main thread.
     func verify(_ password: String) async -> Bool {
         guard let record = cached else { return false }
         return await Task.detached(priority: .userInitiated) {
@@ -68,8 +61,6 @@ final class PasswordStore {
             return PasswordStore.constantTimeEqual(hash, record.hash)
         }.value
     }
-
-    // MARK: Helpers
 
     private static func read(_ url: URL) -> Record? {
         guard let data = try? Data(contentsOf: url) else { return nil }

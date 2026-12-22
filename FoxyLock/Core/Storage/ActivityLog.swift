@@ -1,7 +1,6 @@
 import Combine
 import Foundation
 
-/// A rolling log of locks, unlocks and failed attempts, kept on this Mac only.
 final class ActivityLog: ObservableObject {
     static let shared = ActivityLog()
 
@@ -28,8 +27,6 @@ final class ActivityLog: ObservableObject {
         scheduleSave()
     }
 
-    /// Rewrites the newest event about an app when it is a lock whose detail
-    /// still reads `old`, for a reason that only became clear a moment later.
     func amendLatest(for bundleIdentifier: String, detail old: String, to new: String) {
         guard let index = events.firstIndex(where: { $0.bundleIdentifier == bundleIdentifier }),
               events[index].kind == .locked, events[index].detail == old else { return }
@@ -59,7 +56,6 @@ final class ActivityLog: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
     }
 
-    /// Writes any pending change right away (used when quitting).
     func flush() {
         guard let work = saveWork else { return }
         work.cancel()
