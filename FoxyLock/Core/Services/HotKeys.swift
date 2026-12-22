@@ -66,6 +66,7 @@ final class HotKeyCenter {
     }
 
     fileprivate func fire(_ id: UInt32) {
+        InputWatcher.shared.usedShortcut()
         registrations[id]?.action()
     }
 
