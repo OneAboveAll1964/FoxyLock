@@ -442,7 +442,16 @@ final class CoverController {
     }
 
     func releaseHiddenApps() {
+        let isHidingApps = parked.contains { !isShowingWindows($0) }
+        let windows = covers.filter { parked.contains($0.value.bundleID) && !$0.value.isRemoving && $0.value.panel.isOnActiveSpace }.keys
         releaseHiddenApps(where: { _ in true })
+        guard isHidingApps else { return }
+        ScreenUpdates.resume()
+        let start = Date()
+        repeat {
+            usleep(10_000)
+        } while Date().timeIntervalSince(start) < 0.05
+            || (Date().timeIntervalSince(start) < 0.5 && windows.contains { tracker.exists($0) && !tracker.isOnScreenNow($0) })
     }
 
     private func releaseHiddenApps(where shouldRelease: (String) -> Bool) {
