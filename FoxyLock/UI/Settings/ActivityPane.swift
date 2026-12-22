@@ -104,7 +104,7 @@ struct ActivityPane: View {
     }
 
     private var filtered: [ActivityEvent] {
-        Array(log.events.lazy.reversed().filter { filter.includes($0.kind) }.prefix(Self.shownLimit))
+        Array(log.events.lazy.filter { filter.includes($0.kind) }.prefix(Self.shownLimit))
     }
 
     private func todayCount(_ kind: ActivityEvent.Kind) -> Int {
