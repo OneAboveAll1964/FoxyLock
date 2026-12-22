@@ -40,6 +40,7 @@ final class CoverPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
+            if isOnWindowButtons(event) { break }
             onMouseDown?()
             if isInTitleBar(event) {
                 if event.clickCount == 2 {
@@ -63,16 +64,18 @@ final class CoverPanel: NSPanel {
         super.sendEvent(event)
     }
 
+    private func viewsClicked(by event: NSEvent) -> [NSView] {
+        guard let content = contentView else { return [] }
+        return Array(sequence(first: content.hitTest(content.convert(event.locationInWindow, from: nil)) ?? content, next: \.superview))
+    }
+
+    private func isOnWindowButtons(_ event: NSEvent) -> Bool {
+        viewsClicked(by: event).contains { $0 is WindowControlsView }
+    }
+
     private func isInTitleBar(_ event: NSEvent) -> Bool {
-        guard titleBarHeight > 0, onDrag != nil, let content = contentView else { return false }
-        let point = event.locationInWindow
-        guard point.y >= frame.height - titleBarHeight else { return false }
-        var view = content.hitTest(content.convert(point, from: nil))
-        while let current = view {
-            if current is NSControl || current is WindowControlsView { return false }
-            view = current.superview
-        }
-        return true
+        guard titleBarHeight > 0, onDrag != nil, event.locationInWindow.y >= frame.height - titleBarHeight else { return false }
+        return !viewsClicked(by: event).contains { $0 is NSControl || $0 is WindowControlsView }
     }
 
     private func trackDrag() {

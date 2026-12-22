@@ -137,8 +137,12 @@ final class CoverController {
                                                              object: nil, queue: .main) { [weak self] note in
             let window = note.object as? NSWindow
             MainActor.assumeIsolated {
-                guard let window, !(window is CoverPanel) else { return }
-                self?.yieldFocus(to: window)
+                guard let self, let window else { return }
+                if window is CoverPanel {
+                    self.allCovers.forEach(self.updateControls)
+                } else {
+                    self.yieldFocus(to: window)
+                }
             }
         })
 
@@ -448,7 +452,7 @@ final class CoverController {
 
     private func wake(_ cover: Cover) {
         cover.isDormant = false
-        cover.panel.level = .floating
+        cover.controls?.endHoverIfMouseLeft()
         cover.panel.alphaValue = 1
         cover.panel.orderFrontRegardless()
         cover.lastPlaced = Date()
@@ -460,6 +464,7 @@ final class CoverController {
         cover.sharesSpace = false
         cover.unlistedSince = nil
         cover.panel.orderOut(nil)
+        cover.controls?.endHoverIfMouseLeft()
     }
 
     private func parkApps(now: Date) {
@@ -1086,6 +1091,12 @@ final class CoverController {
             ?? ordered.first
     }
 
+    private func isKeyCover(_ cover: Cover) -> Bool {
+        guard cover.bundleID == focusedApp else { return false }
+        if NSApp.keyWindow is CoverPanel { return cover.panel.isKeyWindow }
+        return keyCover(for: cover.bundleID) === cover
+    }
+
     private func didUnlock(_ id: String, method: UnlockMethod) {
         let apps = engine.runningApplications(for: id)
         for cover in allCovers where cover.bundleID == id {
@@ -1297,6 +1308,7 @@ final class CoverController {
         cover.panel.titleBarHeight = shows ? Self.titleBarHeight : 0
         if controls.isHidden == shows { controls.isHidden = !shows }
         guard shows else { return }
+        controls.isActive = isKeyCover(cover)
         let offset = cover.buttonOffset ?? WindowControlsView.standardOffset
         let origin = NSPoint(x: offset.x, y: size.height - offset.y - controls.frame.height)
         if controls.frame.origin != origin { controls.setFrameOrigin(origin) }
