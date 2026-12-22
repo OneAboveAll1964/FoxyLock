@@ -1230,7 +1230,7 @@ final class CoverController {
         comingForwardSince[id] = nil
         if engine.runningPIDs[id] != nil { activatedAt[id] = now }
 
-        if handedOver {
+        if handedOver, id == focusedApp || !wasAlreadyHidden(app, id) {
             if id != focusedApp, engine.isLocked(id), isShowingWindows(id) { raiseCovers(of: id) }
             takeFrontBack()
             return
@@ -1281,6 +1281,11 @@ final class CoverController {
     private var handedOver: Bool {
         guard let focused = focusedApp, engine.isLocked(focused) else { return false }
         return hidAppJustNow && !input.wentElsewhere
+    }
+
+    private func wasAlreadyHidden(_ app: NSRunningApplication, _ id: String) -> Bool {
+        guard let hidden = hiddenAt[id] else { return app.isHidden && hideRequestedAt[id] == nil }
+        return hidden > (unhiddenAt[id] ?? .distantPast) && hidden < (hideRequestedAt.values.max() ?? .distantPast)
     }
 
     private var hidAppJustNow: Bool {
