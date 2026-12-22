@@ -113,7 +113,7 @@ final class CoverController {
     private var rehides: [String: [Date]] = [:]
     private var unparkable: Set<String> = []
     private var putAway: Set<String> = []
-    private var hiddenForOverview: Set<String> = []
+    private var hiddenForOverview: [String] = []
     private var restoringFromOverview: [String: Date] = [:]
     private var overviewIsOpen = false
     private var knownLocked: Set<String>?
@@ -321,7 +321,7 @@ final class CoverController {
         listingAskedAt = listingAskedAt.filter { locked.contains($0.key) }
         comingForwardSince = comingForwardSince.filter { locked.contains($0.key) }
         rehides = rehides.filter { locked.contains($0.key) }
-        hiddenForOverview.formIntersection(locked)
+        hiddenForOverview.removeAll { !locked.contains($0) }
         restoringFromOverview = restoringFromOverview.filter { locked.contains($0.key) }
 
         for id in locked {
@@ -1334,7 +1334,7 @@ final class CoverController {
         if !overviewIsOpen { MissionControlWatcher.shared.checkNow() }
         if overviewIsOpen {
             app.hide()
-            if !parked.contains(id) { hiddenForOverview.insert(id) }
+            if !parked.contains(id), !hiddenForOverview.contains(id) { hiddenForOverview.append(id) }
             return
         }
         unhiddenAt[id] = Date()
@@ -1654,7 +1654,7 @@ final class CoverController {
             if !waiting { anticipateWindows(of: id) }
         }
         for cover in curtains { cover.panel.alphaValue = 1 }
-        for id in hidden {
+        for id in hidden.reversed() {
             engine.runningApplications(for: id).forEach { $0.unhide() }
         }
         tracker.burst(1.5)
@@ -1673,12 +1673,15 @@ final class CoverController {
     }
 
     private func hideLockedAppsForOverview(skipping skipped: [String?] = []) {
-        for id in engine.lockedRunningIDs where !hiddenForOverview.contains(id) && !skipped.contains(id) {
+        let order = tracker.normalWindows.map(\.pid)
+        let position = { (id: String) in order.firstIndex { self.engine.pids(for: id).contains($0) } ?? .max }
+        for id in engine.lockedRunningIDs.sorted(by: { position($0) < position($1) })
+        where !hiddenForOverview.contains(id) && !skipped.contains(id) {
             let visible = engine.runningApplications(for: id).filter { !$0.isHidden }
             guard !visible.isEmpty else { continue }
             if id == focusedApp { hideRequestedAt[id] = Date() }
             visible.forEach { $0.hide() }
-            if !parked.contains(id) { hiddenForOverview.insert(id) }
+            if !parked.contains(id), !hiddenForOverview.contains(id) { hiddenForOverview.append(id) }
         }
     }
 
