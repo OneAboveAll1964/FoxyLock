@@ -1,7 +1,6 @@
 import AppKit
 import os
 
-/// Unified logging categories (view with Console.app, subsystem = bundle ID).
 nonisolated enum Log {
     private static let subsystem = Bundle.main.bundleIdentifier ?? "FoxyLock"
     static let app = Logger(subsystem: subsystem, category: "app")
@@ -11,9 +10,7 @@ nonisolated enum Log {
     static let watch = Logger(subsystem: subsystem, category: "watch")
 }
 
-/// Locations on disk.
 nonisolated enum AppPaths {
-    /// ~/Library/Application Support/<bundle id>, created on first use.
     static let supportDirectory: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
@@ -24,7 +21,6 @@ nonisolated enum AppPaths {
     }()
 }
 
-/// Apps that must never be locked, so the Mac always stays usable.
 nonisolated enum Safety {
     static let neverLock: Set<String> = [
         Bundle.main.bundleIdentifier ?? "FoxyLock",
@@ -55,7 +51,6 @@ nonisolated enum Safety {
     }
 }
 
-/// Suggestions shown first in the app picker: apps people most often protect.
 nonisolated enum SuggestedApps {
     static let bundleIDs: [String] = [
         "net.whatsapp.WhatsApp",
@@ -80,14 +75,12 @@ nonisolated enum SuggestedApps {
 }
 
 extension NSRunningApplication {
-    /// A display name that never comes back empty.
     var displayName: String {
         localizedName ?? bundleIdentifier ?? "App"
     }
 }
 
 extension Date {
-    /// "3:45 PM" today, "Tomorrow, 9:00 AM" or a short date further away.
     var shortRelativeDescription: String {
         let calendar = Calendar.current
         let time = formatted(date: .omitted, time: .shortened)
@@ -97,9 +90,6 @@ extension Date {
     }
 }
 
-/// Which app macOS holds responsible for a process. Helpers that draw
-/// windows for an app (Open and Save dialogs, Quick Look, share sheets) run
-/// in processes of their own but are the responsibility of that app.
 nonisolated enum ProcessResponsibility {
     private typealias Lookup = @convention(c) (pid_t) -> pid_t
 
