@@ -1279,8 +1279,8 @@ final class CoverController {
     }
 
     private var handedOver: Bool {
-        guard let focused = focusedApp, engine.isLocked(focused) else { return false }
-        return hidAppJustNow && !input.wentElsewhere
+        guard let focused = focusedApp, engine.isLocked(focused), hidAppJustNow else { return false }
+        return overviewIsOpen ? input.clickElsewhere(within: 0.6) == nil : !input.wentElsewhere
     }
 
     private func wasAlreadyHidden(_ app: NSRunningApplication, _ id: String) -> Bool {
@@ -1676,6 +1676,7 @@ final class CoverController {
         for id in engine.lockedRunningIDs where !hiddenForOverview.contains(id) && !skipped.contains(id) {
             let visible = engine.runningApplications(for: id).filter { !$0.isHidden }
             guard !visible.isEmpty else { continue }
+            if id == focusedApp { hideRequestedAt[id] = Date() }
             visible.forEach { $0.hide() }
             if !parked.contains(id) { hiddenForOverview.insert(id) }
         }
