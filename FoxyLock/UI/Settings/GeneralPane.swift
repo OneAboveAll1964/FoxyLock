@@ -71,8 +71,6 @@ struct GeneralPane: View {
     }
 }
 
-/// The shield at the top of General: whether apps are protected, with the
-/// switch and pause menu.
 struct ProtectionStatusRow: View {
     @ObservedObject private var store = SettingsStore.shared
     @ObservedObject private var engine = LockEngine.shared

@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The panes of the Settings window.
 enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
     case general
     case apps
@@ -16,8 +15,6 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
     var id: String { rawValue }
 }
 
-/// Opens and closes FoxyLock's own windows. FoxyLock shows a Dock icon and a
-/// menu bar while one of them is open, and goes back to the menu bar after.
 final class WindowCoordinator: NSObject, NSWindowDelegate {
     static let shared = WindowCoordinator()
 
@@ -105,8 +102,6 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 }
 
-/// The selected Settings pane, shared so other parts of FoxyLock can open a
-/// pane, and the pages you visited, for Back and Forward as in System Settings.
 final class SettingsNavigation: ObservableObject {
     @Published var selection: SettingsPane? = .general {
         didSet {
@@ -114,7 +109,6 @@ final class SettingsNavigation: ObservableObject {
             placeChanged()
         }
     }
-    /// The app pages open in Apps, by bundle ID.
     @Published var appPath: [String] = [] {
         didSet { placeChanged() }
     }
@@ -145,7 +139,6 @@ final class SettingsNavigation: ObservableObject {
         restore(place)
     }
 
-    /// Starts afresh, as when the Settings window closes.
     func clearHistory() {
         backStack.removeAll()
         forwardStack.removeAll()

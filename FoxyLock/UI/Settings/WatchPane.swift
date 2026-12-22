@@ -74,8 +74,6 @@ struct WatchPane: View {
     }
 
     private var thresholdBinding: Binding<Double> {
-        // Left locks only when the watch is far (a weak signal), right as
-        // soon as it moves a little.
         Binding {
             Double(store.settings.watchRSSIThreshold)
         } set: { value in
@@ -105,7 +103,6 @@ struct WatchPane: View {
     }
 }
 
-/// Lists nearby Bluetooth devices so you can pick your watch.
 private struct WatchChooser: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var proximity = WatchProximity.shared

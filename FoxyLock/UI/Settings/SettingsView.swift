@@ -51,7 +51,6 @@ extension SettingsPane {
     ]
 }
 
-/// The Settings window, laid out like System Settings.
 struct SettingsView: View {
     @ObservedObject var navigation: SettingsNavigation
 
@@ -79,8 +78,6 @@ struct SettingsView: View {
                 .navigationTitle(pane.title)
                 .id(pane)
         }
-        // Always there, as in System Settings, so the toolbar and the window
-        // buttons don't move when a pane brings buttons of its own.
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button {

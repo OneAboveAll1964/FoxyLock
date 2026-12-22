@@ -1,6 +1,5 @@
 import AppKit
 
-/// App icons by bundle ID, loaded once.
 enum AppIcons {
     private static var cache: [String: NSImage] = [:]
 
@@ -8,7 +7,6 @@ enum AppIcons {
         icon(bundleID: app.bundleIdentifier, path: app.path)
     }
 
-    /// A copy of the app's icon, safe to resize.
     static func icon(bundleID: String, path: String?) -> NSImage {
         if let cached = cache[bundleID] {
             return (cached.copy() as? NSImage) ?? cached

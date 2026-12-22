@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The first-run setup: what FoxyLock does, which apps to lock, how to unlock
-/// and when apps lock again.
 struct OnboardingView: View {
     private enum Step: Int, CaseIterable {
         case welcome, apps, unlocking, rules, done
@@ -99,8 +97,6 @@ struct OnboardingView: View {
         WindowCoordinator.shared.closeOnboarding()
     }
 
-    // MARK: Pages
-
     private var welcome: some View {
         VStack(spacing: 18) {
             Image(nsImage: NSApp.applicationIconImage)
@@ -159,7 +155,6 @@ struct OnboardingView: View {
         .padding(28)
     }
 
-    /// Suggested apps that are installed, then everything else.
     private var onboardingApps: [InstalledApp] {
         let byID = Dictionary(installed.map { ($0.bundleID, $0) }, uniquingKeysWith: { first, _ in first })
         let suggested = SuggestedApps.bundleIDs.compactMap { byID[$0] }
@@ -300,14 +295,12 @@ struct OnboardingView: View {
         }
         let apps = await Task.detached(priority: .userInitiated) { InstalledApps.scan(running: running) }.value
         installed = apps
-        // WhatsApp is what most people lock first.
         for id in ["net.whatsapp.WhatsApp", "desktop.WhatsApp"] where apps.contains(where: { $0.bundleID == id }) {
             if !store.isAdded(id) { chosen.insert(id) }
         }
     }
 }
 
-/// Starting points for the relock rules.
 private enum RulesPreset: String, CaseIterable, Identifiable {
     case strict, balanced, relaxed
     var id: String { rawValue }

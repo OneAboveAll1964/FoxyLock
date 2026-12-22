@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// The menu bar icon and its menu.
 final class StatusMenuController: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private let menu = NSMenu()
@@ -55,15 +54,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         } else {
             button.image = MenuBarIcon.image(description: "FoxyLock, apps locked")
         }
-        // Dimmed like any menu bar item that's turned off.
         button.appearsDisabled = !engine.isProtectionActive
     }
 
-    // MARK: Menu
-
-    /// Opens the menu from a shortcut: under the fox when it's in the menu
-    /// bar, otherwise where the pointer is, since the notch or a full menu
-    /// bar can hide the fox.
     func showMenu() {
         if let button = statusItem?.button, let window = button.window,
            window.occlusionState.contains(.visible),
@@ -74,7 +67,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let previous = NSWorkspace.shared.frontmostApplication
         NSApp.activate(ignoringOtherApps: true)
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-        // Give focus back unless the chosen item opened a FoxyLock window.
         DispatchQueue.main.async {
             guard NSApp.isActive, NSApp.keyWindow == nil,
                   let previous, previous != NSRunningApplication.current, !previous.isTerminated else { return }
@@ -161,7 +153,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let icon = AppIcons.icon(for: app)
         icon.size = NSSize(width: 16, height: 16)
         item.image = icon
-        // macOS 27 hides menu images unless asked; app icons tell the apps apart.
         if #available(macOS 27, *) {
             item.preferredImageVisibility = .visible
         }
@@ -228,8 +219,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
         return item
     }
-
-    // MARK: Actions
 
     @objc private func lockAll() {
         engine.lockAll()

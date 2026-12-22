@@ -49,7 +49,6 @@ struct AppearancePane: View {
 
     @ObservedObject private var accessibility = AccessibilityStatus.shared
 
-    /// The app shown in the preview: a protected app, WhatsApp first.
     private var sample: (name: String, icon: NSImage) {
         let whatsApp: Set<String> = ["net.whatsapp.WhatsApp", "desktop.WhatsApp"]
         let apps = store.apps.sorted { whatsApp.contains($0.bundleIdentifier) && !whatsApp.contains($1.bundleIdentifier) }
@@ -72,7 +71,6 @@ struct AppearancePane: View {
     }
 }
 
-/// A small mock of a locked window with the chosen background.
 private struct CoverPreview: View {
     let material: CoverMaterial
     let showsIcon: Bool
@@ -91,7 +89,6 @@ private struct CoverPreview: View {
 
     private var window: some View {
         ZStack {
-            // The locked window's content, as if seen through the cover.
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(0..<4, id: \.self) { row in
                     HStack(spacing: 8) {

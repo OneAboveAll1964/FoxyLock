@@ -113,7 +113,6 @@ struct UnlockingPane: View {
     }
 }
 
-/// A way to unlock, with its icon, a description and its switch.
 private struct MethodRow: View {
     let symbol: String
     let color: Color
@@ -137,7 +136,6 @@ private struct MethodRow: View {
     }
 }
 
-/// Sets or changes the FoxyLock password.
 struct PasswordSheet: View {
     enum Mode: String, Identifiable {
         case create
@@ -228,7 +226,6 @@ struct PasswordSheet: View {
     }
 }
 
-/// Links into System Settings.
 enum SystemSettingsLink {
     static func touchID() {
         open("x-apple.systempreferences:com.apple.Touch-ID-Settings.extension")

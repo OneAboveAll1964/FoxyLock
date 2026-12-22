@@ -84,7 +84,6 @@ struct AppsPane: View {
     }
 }
 
-/// A protected app in the list: icon, name, a summary of its rules and its state.
 struct ProtectedAppRow: View {
     let app: ProtectedApp
     let state: AppLockState
@@ -116,7 +115,6 @@ struct ProtectedAppRow: View {
     }
 }
 
-/// One protected app's settings.
 struct AppDetailView: View {
     let bundleID: String
     @ObservedObject var navigation: SettingsNavigation
@@ -257,7 +255,6 @@ struct AppDetailView: View {
     }
 }
 
-/// What an app is doing right now, with the action that fits.
 private struct StatusRow: View {
     let app: ProtectedApp
     let state: AppLockState
@@ -304,7 +301,6 @@ private struct StatusRow: View {
     }
 }
 
-/// The relock rules, shared by the Locking pane and apps with custom rules.
 struct LockRulesSections: View {
     @Binding var rules: LockRules
     var appName: String?
@@ -355,7 +351,6 @@ struct LockRulesSections: View {
 }
 
 extension LockRules {
-    /// "Locks when you switch away, after 5 min inactive".
     var summary: String {
         var parts: [String] = []
         if afterSwitchingAway.isImmediate {
@@ -378,7 +373,6 @@ extension LockRules {
 }
 
 extension Delay {
-    /// "30 sec", "5 min", "1 hr".
     var shortLabel: String {
         let formatter = DateComponentsFormatter()
         formatter.allowedUnits = [.hour, .minute, .second]
@@ -395,7 +389,6 @@ extension String {
     }
 }
 
-/// Opens protected apps and their notification settings.
 enum AppLauncher {
     static func open(_ app: ProtectedApp) {
         let url: URL?

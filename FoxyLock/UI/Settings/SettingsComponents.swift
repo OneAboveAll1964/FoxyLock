@@ -1,7 +1,6 @@
 import Carbon.HIToolbox
 import SwiftUI
 
-/// The white-on-colour rounded square System Settings uses for its icons.
 struct SettingsIcon: View {
     let symbol: String
     let color: Color
@@ -16,7 +15,6 @@ struct SettingsIcon: View {
     }
 }
 
-/// An app's icon from its bundle.
 struct AppIconView: View {
     let bundleID: String
     let path: String?
@@ -30,8 +28,6 @@ struct AppIconView: View {
     }
 }
 
-/// A menu of delays such as "After 5 minutes", keeping an unusual stored
-/// value selectable.
 struct DelayPicker: View {
     let title: String
     let choices: [Delay]
@@ -48,7 +44,6 @@ struct DelayPicker: View {
     }
 }
 
-/// A small coloured capsule such as "Locked".
 struct StatusBadge: View {
     let text: String
     let color: Color
@@ -76,8 +71,6 @@ extension AppLockState {
     }
 }
 
-/// Records a global shortcut: click, then press the keys. Escape cancels,
-/// Delete removes the shortcut.
 struct ShortcutRecorder: View {
     let action: ShortcutAction
 

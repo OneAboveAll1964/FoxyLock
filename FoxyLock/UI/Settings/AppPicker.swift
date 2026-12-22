@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Picks apps to protect: suggestions first, then every app on this Mac.
 struct AppPickerView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = SettingsStore.shared
@@ -165,7 +164,6 @@ struct AppPickerView: View {
     }
 }
 
-/// A rounded search field like the one in System Settings.
 struct SearchField: View {
     @Binding var text: String
     let prompt: String

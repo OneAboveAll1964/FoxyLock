@@ -46,7 +46,6 @@ struct LockingPane: View {
     }
 }
 
-/// Three illustrated choices, like the appearance choices in System Settings.
 struct LockStyleChooser: View {
     @Binding var selection: LockStyle
 
@@ -80,7 +79,6 @@ struct LockStyleChooser: View {
     }
 }
 
-/// A tiny desktop showing what each lock style does.
 private struct LockStyleThumbnail: View {
     let style: LockStyle
 
@@ -90,7 +88,6 @@ private struct LockStyleThumbnail: View {
             ZStack {
                 LinearGradient(colors: [Color(red: 0.36, green: 0.55, blue: 0.95), Color(red: 0.62, green: 0.42, blue: 0.86)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
-                // Another app's window, still usable.
                 miniWindow(color: Color(nsColor: .windowBackgroundColor))
                     .frame(width: size.width * 0.42, height: size.height * 0.5)
                     .position(x: size.width * 0.27, y: size.height * 0.4)
