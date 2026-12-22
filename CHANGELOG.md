@@ -2,6 +2,31 @@
 
 All notable changes to FoxyLock are listed here. FoxyLock follows [Semantic Versioning](https://semver.org).
 
+## [1.0.6] - 2026-12-22
+
+### Changed
+
+- Frosted and Dark lock screens have their own soft background, made from the colors of the app's icon. Before, they were see-through glass that showed whatever was behind the locked app.
+
+### Fixed
+
+- The lock screen's background no longer flickers or changes a moment after an app locks. It looks the same from the first frame until you unlock.
+- The close, minimize and zoom buttons show their symbols while the pointer is over them and hide them when it leaves, as in any Mac window. They also work on a lock screen in the background without bringing it forward.
+- Opening a locked app from another desktop or from a full-screen app no longer covers the whole screen before the lock screen moves to the window. Lock screens stay on their window's desktop and slide with it.
+- Starting FoxyLock, opening its Settings or clicking it in the Dock no longer brings every locked app to the front.
+- With two locked apps open, clicking one brings only that one to the front.
+- Opening a locked app while another one is unlocked in front no longer ends at the other app's lock screen.
+- Leaving a lock screen right after it opened no longer leaves it on top of the app you went to, or brings you back to it.
+- ⌘Tab at a lock screen goes back to the app you came from. Before, you stayed at the same lock screen.
+- Hiding FoxyLock with ⌘H, or with Hide Others in another app, no longer uncovers locked windows.
+- Lock screens come forward about 15 ms sooner when you switch to a locked app, so the app's window can't flash by first when the Mac is busy.
+- An app you hid yourself no longer shows for a moment before its lock screen when you open it.
+- An app set to lock some time after you leave it now also locks while you're at another app's lock screen.
+- Your typing can no longer go to another app for a moment while you enter your password.
+- If FoxyLock stops unexpectedly, the apps it was hiding get their lock screens back when it starts again, and apps you hid yourself stay hidden.
+- Settings › Activity lists the newest events first. It listed the oldest first, and stopped showing new ones after 300.
+- Settings › Unlocking no longer asks you to add a fingerprint when Touch ID is only unavailable because the lid is closed.
+
 ## [1.0.5] - 2026-12-22
 
 ### Fixed
@@ -95,6 +120,7 @@ The first release.
 
 - Settings in the style of System Settings, a lock screen with a Frosted, Dark or Solid background, and a native icon for macOS 26 and later.
 
+[1.0.6]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.6
 [1.0.5]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.5
 [1.0.4]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.4
 [1.0.3]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.3
