@@ -1419,7 +1419,7 @@ final class CoverController {
         let left = focusedApp
         leaveFocus()
         guard let previousID, previousID != left,
-              let previous = NSRunningApplication.runningApplications(withBundleIdentifier: previousID).first,
+              let previous = NSRunningApplication.running(previousID),
               !previous.isTerminated, previous != .current else {
             handFrontOn()
             return
@@ -1431,8 +1431,7 @@ final class CoverController {
     private func handFrontOn() {
         guard NSApp.isActive,
               !NSApp.windows.contains(where: { !($0 is CoverPanel) && $0.isVisible && $0.level == .normal }) else { return }
-        guard let next = appWithFrontWindow()
-                ?? NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+        guard let next = appWithFrontWindow() ?? NSRunningApplication.running("com.apple.finder") else {
             NSApp.deactivate()
             return
         }
@@ -1450,7 +1449,7 @@ final class CoverController {
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
                   let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
                   bounds.width >= 100, bounds.height >= 60,
-                  let app = NSRunningApplication(processIdentifier: pid),
+                  let app = NSRunningApplication.running(pid),
                   app.activationPolicy == .regular, !app.isHidden, !app.isTerminated else { continue }
             return app
         }

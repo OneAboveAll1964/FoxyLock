@@ -138,7 +138,7 @@ final class LockEngine: ObservableObject {
     }
 
     func runningApplications(for id: String) -> [NSRunningApplication] {
-        pids(for: id).compactMap { NSRunningApplication(processIdentifier: $0) }
+        pids(for: id).compactMap { NSRunningApplication.running($0) }
     }
 
     func state(for id: String) -> AppLockState {

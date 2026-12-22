@@ -78,6 +78,16 @@ extension NSRunningApplication {
     var displayName: String {
         localizedName ?? bundleIdentifier ?? "App"
     }
+
+    static func running(_ pid: pid_t) -> NSRunningApplication? {
+        NSRunningApplication(processIdentifier: pid)
+            ?? NSWorkspace.shared.runningApplications.first { $0.processIdentifier == pid }
+    }
+
+    static func running(_ id: String) -> NSRunningApplication? {
+        runningApplications(withBundleIdentifier: id).first
+            ?? NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == id }
+    }
 }
 
 extension Date {
