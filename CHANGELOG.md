@@ -2,6 +2,14 @@
 
 All notable changes to FoxyLock are listed here. FoxyLock follows [Semantic Versioning](https://semver.org).
 
+## [1.0.5] - 2026-12-22
+
+### Fixed
+
+- With "After switching to another app" set to at once and "Keep locked apps hidden" on, switching from WhatsApp to another app no longer brings its lock screen over the app you switched to. WhatsApp, like other Mac Catalyst apps, can be reported as inactive only after the app you switched to, and FoxyLock then hid it straight away and put its lock screen in front of every window. The lock screen now stays where WhatsApp's window was, behind the app you're using.
+- A locked app is now hidden only once it has noticed you switched away, whatever order macOS reports the switch in.
+- The lock screen of a hidden app no longer comes forward when the front window of the app you're using has just closed.
+
 ## [1.0.4] - 2026-12-22
 
 ### Fixed
@@ -87,6 +95,8 @@ The first release.
 
 - Settings in the style of System Settings, a lock screen with a Frosted, Dark or Solid background, and a native icon for macOS 26 and later.
 
+[1.0.5]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.5
+[1.0.4]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.4
 [1.0.3]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.3
 [1.0.2]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.2
 [1.0.1]: https://github.com/OneAboveAll1964/FoxyLock/releases/tag/v1.0.1
