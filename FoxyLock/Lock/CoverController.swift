@@ -105,6 +105,7 @@ final class CoverController {
     private var lastDesktopCheck = Date.distantPast
     private var unhiddenAt: [String: Date] = [:]
     private var hideRequestedAt: [String: Date] = [:]
+    private var hiddenAt: [String: Date] = [:]
     private var activatedAt: [String: Date] = [:]
     private var rehides: [String: [Date]] = [:]
     private var unparkable: Set<String> = []
@@ -115,7 +116,6 @@ final class CoverController {
     private var knownLocked: Set<String>?
     private var lastExistenceCheck = Date.distantPast
     private var becameActiveAt = Date.distantPast
-    private var lastHideAt = Date.distantPast
     private var lastUnlockAt = Date.distantPast
     private var deactivatedAt: [String: Date] = [:]
     private var windowsExpectedUntil: [String: Date] = [:]
@@ -131,6 +131,7 @@ final class CoverController {
 
     private let engine = LockEngine.shared
     private let tracker = WindowTracker.shared
+    private let input = InputWatcher.shared
     private let store = SettingsStore.shared
     private let ownPID = ProcessInfo.processInfo.processIdentifier
 
@@ -148,6 +149,7 @@ final class CoverController {
         lastFrames = Self.loadFrames()
         leftHidden = Set(UserDefaults.standard.stringArray(forKey: Self.parkedKey) ?? [])
         frontmostID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        input.start()
 
         let workspace = NSWorkspace.shared.notificationCenter
         observeApp(workspace, NSWorkspace.didActivateApplicationNotification) { $0.appActivated($1) }
@@ -172,6 +174,7 @@ final class CoverController {
                 guard let self else { return }
                 self.becameActiveAt = Date()
                 self.restoreOrderAfterActivation()
+                if let focused = self.focusedApp { self.engine.enteredOwnWindow(lockScreenOf: focused) }
                 self.sync()
                 if let focused = self.focusedApp, let cover = self.keyCover(for: focused), !cover.panel.isKeyWindow {
                     cover.panel.makeKey()
@@ -302,6 +305,7 @@ final class CoverController {
         unparkable.formIntersection(locked)
         unhiddenAt = unhiddenAt.filter { locked.contains($0.key) }
         hideRequestedAt = hideRequestedAt.filter { locked.contains($0.key) }
+        hiddenAt = hiddenAt.filter { locked.contains($0.key) }
         activatedAt = activatedAt.filter { locked.contains($0.key) }
         deactivatedAt = deactivatedAt.filter { engine.runningPIDs[$0.key] != nil }
         windowsExpectedUntil = windowsExpectedUntil.filter { locked.contains($0.key) }
@@ -746,11 +750,22 @@ final class CoverController {
             scheduleSync(after: 0.12)
             return
         }
-        for id in engine.lockedRunningIDs where !unparkable.contains(id) && keepsHidden(id) {
+        if let focused = focusedApp, isInput(goingTo: focused) {
+            scheduleSync(after: 0.3)
+            return
+        }
+        var othersAreLeaving = false
+        let ids = engine.lockedRunningIDs.filter { !unparkable.contains($0) && keepsHidden($0) }
+        for id in ids.filter({ $0 != focusedApp }) + ids.filter({ $0 == focusedApp }) {
             let showing = engine.runningApplications(for: id).filter { !$0.isHidden }
             guard !showing.isEmpty else { continue }
+            if id == focusedApp && othersAreLeaving {
+                scheduleSync(after: 0.1)
+                continue
+            }
             if let requested = hideRequestedAt[id], (unhiddenAt[id] ?? .distantPast) <= requested,
                now.timeIntervalSince(requested) < 1 {
+                othersAreLeaving = true
                 scheduleSync(after: 1.02 - now.timeIntervalSince(requested))
                 continue
             }
@@ -765,14 +780,16 @@ final class CoverController {
             if !parked.contains(id) && windows.isEmpty && elsewhere.isEmpty { continue }
             guard windows.allSatisfy(isCovered), elsewhere.allSatisfy(isCoveredElsewhere),
                   !(windows + elsewhere).contains(where: isFullScreen) else { continue }
-            let settledAt = [deactivatedAt[id], NSApp.isActive ? becameActiveAt : nil, tracker.lastSpaceChange]
+            let settledAt = [activatedAt[id], deactivatedAt[id], NSApp.isActive ? becameActiveAt : nil, tracker.lastSpaceChange]
                 .compactMap { $0 }.max() ?? .distantPast
             if now.timeIntervalSince(settledAt) < Self.settleDelay {
+                othersAreLeaving = true
                 scheduleSync(after: Self.settleDelay - now.timeIntervalSince(settledAt) + 0.02)
                 continue
             }
             if parked.contains(id) {
                 if let shown = unhiddenAt[id], now.timeIntervalSince(shown) < Self.rehideDelay {
+                    othersAreLeaving = true
                     scheduleSync(after: Self.rehideDelay - now.timeIntervalSince(shown) + 0.02)
                     continue
                 }
@@ -780,15 +797,21 @@ final class CoverController {
                 let cameForward = activatedAt[id].map { abs($0.timeIntervalSince(shownAt)) < 1 } ?? false
                 if !cameForward { guard noteRehide(id, at: now) else { continue } }
             }
+            othersAreLeaving = true
             parked.insert(id)
             hideRequestedAt[id] = now
-            lastHideAt = now
+            hiddenAt[id] = nil
             if focusedApp == nil {
                 showing.forEach { $0.hide() }
             } else {
                 hideKeepingFront(showing)
             }
         }
+    }
+
+    private func isInput(goingTo id: String) -> Bool {
+        let hasTyped = models[id]?.password.isEmpty == false
+        return input.timeSinceInput < (hasTyped ? 10 : 0.6)
     }
 
     private func hideKeepingFront(_ apps: [NSRunningApplication]) {
@@ -978,10 +1001,8 @@ final class CoverController {
     }
 
     private func wasClicked(_ window: TrackedWindow?) -> Bool {
-        guard let window, let mouse = CGEvent(source: nil)?.location, window.bounds.contains(mouse) else { return false }
-        let sinceClick = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown)
-        let sinceKey = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
-        return sinceClick < 0.6 && sinceClick < sinceKey
+        guard let window, let click = input.clickElsewhere(within: 0.6) else { return false }
+        return window.bounds.contains(click)
     }
 
     private func keepOnScreen(_ cover: Cover) {
@@ -1172,24 +1193,27 @@ final class CoverController {
         }
         if app.processIdentifier == ownPID {
             if focusedApp == nil { frontmostID = nil }
+            if let cameFrom, Self.promptAgents.contains(cameFrom) { input.tookFront() }
             scheduleSync(after: 0)
             return
         }
         guard let id = app.bundleIdentifier,
               !LockEngine.passThroughApps.contains(id) else { return }
         if id != focusedApp, promptHandedOver(from: cameFrom, promptFrame: promptFrame) {
+            input.tookFront()
+            takeFrontBack()
+            return
+        }
+        comingForwardSince[id] = nil
+        if engine.runningPIDs[id] != nil { activatedAt[id] = now }
+
+        if handedOver {
+            if id != focusedApp, engine.isLocked(id), isShowingWindows(id) { raiseCovers(of: id) }
             takeFrontBack()
             return
         }
         frontmostID = id
-        comingForwardSince[id] = nil
-
-        if !engine.isLocked(id) && handedOver {
-            takeFrontBack()
-            return
-        }
         if engine.isLocked(id) {
-            activatedAt[id] = Date()
             putAway.remove(id)
             if app.isHidden { expectWindows(of: id) }
             raiseCovers(of: id)
@@ -1227,13 +1251,16 @@ final class CoverController {
 
     private var handedOver: Bool {
         guard let focused = focusedApp, engine.isLocked(focused) else { return false }
-        let sinceHide = Date().timeIntervalSince(lastHideAt)
-        guard sinceHide < 0.6 else { return false }
-        let state = CGEventSourceStateID.combinedSessionState
-        let sinceInput = [CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
-            .map { CGEventSource.secondsSinceLastEventType(state, eventType: $0) }
-            .min() ?? .infinity
-        return sinceInput > sinceHide
+        return hidAppJustNow && !input.wentElsewhere
+    }
+
+    private var hidAppJustNow: Bool {
+        hideRequestedAt.contains { id, requested in
+            let sinceRequest = Date().timeIntervalSince(requested)
+            if sinceRequest < 0.6 { return true }
+            guard sinceRequest < 5, engine.isLocked(id), !isShowingWindows(id) else { return false }
+            return hiddenAt[id].map { Date().timeIntervalSince($0) < 0.3 } ?? true
+        }
     }
 
     private func promptHandedOver(from previous: String?, promptFrame: CGRect?) -> Bool {
@@ -1261,6 +1288,7 @@ final class CoverController {
 
     private func takeFrontBack() {
         guard let focused = focusedApp else { return }
+        raiseCovers(of: focused)
         takeFront(with: focused)
         models[focused]?.requestPasswordFocus()
     }
@@ -1301,6 +1329,7 @@ final class CoverController {
         if let id = app.bundleIdentifier {
             windowsExpectedUntil[id] = nil
             comingForwardSince[id] = nil
+            hiddenAt[id] = Date()
         }
         sync()
     }
@@ -1381,6 +1410,7 @@ final class CoverController {
         let previous = focusedApp
         if let previous, previous != id { models[previous]?.cancelPrompt() }
         focusedApp = id
+        input.tookFront()
         tracker.burst(1)
 
         let isArriving = isArriving(id)
