@@ -1362,10 +1362,10 @@ final class CoverController {
 
     private var hidAppJustNow: Bool {
         hideRequestedAt.contains { id, requested in
+            if let hidden = hiddenAt[id], hidden >= requested { return Date().timeIntervalSince(hidden) < 0.15 }
             let sinceRequest = Date().timeIntervalSince(requested)
             if sinceRequest < 0.6 { return true }
-            guard sinceRequest < 5, engine.isLocked(id), !isShowingWindows(id) else { return false }
-            return hiddenAt[id].map { Date().timeIntervalSince($0) < 0.3 } ?? true
+            return sinceRequest < 5 && engine.isLocked(id) && !isShowingWindows(id) && hiddenAt[id] == nil
         }
     }
 
