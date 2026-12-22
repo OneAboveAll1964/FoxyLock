@@ -1738,12 +1738,19 @@ final class CoverController {
             if !waiting { anticipateWindows(of: id) }
         }
         for cover in curtains { cover.panel.alphaValue = 1 }
-        for id in hidden.reversed() {
-            engine.runningApplications(for: id).forEach { $0.unhide() }
-        }
+        unhideFromBack(hidden)
         tracker.burst(1.5)
         sync()
         scheduleSync(after: 2.05)
+    }
+
+    private func unhideFromBack(_ ids: [String]) {
+        guard let id = ids.last else { return }
+        engine.runningApplications(for: id).forEach { $0.unhide() }
+        guard ids.count > 1 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            MainActor.assumeIsolated { self?.unhideFromBack(ids.dropLast()) }
+        }
     }
 
     private func undoOverviewMoves() {
