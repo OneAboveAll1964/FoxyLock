@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 enum SkyLight {
     private static let library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW)
@@ -23,6 +23,36 @@ enum WindowOrder {
         guard let connection = SkyLight.connection, let setLevel, let order, let id = UInt32(exactly: window),
               setLevel(connection, id, Int32(level)) == 0 else { return }
         _ = order(connection, id, above, 0)
+    }
+
+    static func place(_ window: Int, _ mode: NSWindow.OrderingMode, _ other: Int) {
+        guard let connection = SkyLight.connection, let order, let id = UInt32(exactly: window),
+              let otherID = UInt32(exactly: other) else { return }
+        _ = order(connection, id, Int32(mode.rawValue), otherID)
+    }
+}
+
+enum WindowClip {
+    private typealias NewRegion = @convention(c) (UnsafePointer<CGRect>, Int32, UnsafeMutablePointer<Unmanaged<CFTypeRef>?>) -> Int32
+    private typealias NewTransaction = @convention(c) (Int32) -> Unmanaged<CFTypeRef>?
+    private typealias SetClip = @convention(c) (CFTypeRef, UInt32, CFTypeRef?) -> Void
+    private typealias Commit = @convention(c) (CFTypeRef, Int32) -> Int32
+
+    private static let newRegion = SkyLight.function("CGSNewRegionWithRectList", as: NewRegion.self)
+    private static let newTransaction = SkyLight.function("SLSTransactionCreate", as: NewTransaction.self)
+    private static let setClip = SkyLight.function("SLSTransactionSetWindowGlobalClipShape", as: SetClip.self)
+    private static let commit = SkyLight.function("SLSTransactionCommit", as: Commit.self)
+
+    static func set(_ clips: [Int: [CGRect]?]) {
+        guard let connection = SkyLight.connection, let newRegion, let setClip, let commit,
+              let transaction = newTransaction?(connection)?.takeRetainedValue() else { return }
+        for (window, rects) in clips {
+            guard let id = UInt32(exactly: window) else { continue }
+            var region: Unmanaged<CFTypeRef>?
+            if let rects, newRegion(rects, Int32(rects.count), &region) != 0 { continue }
+            setClip(transaction, id, region?.takeRetainedValue())
+        }
+        _ = commit(transaction, 0)
     }
 }
 

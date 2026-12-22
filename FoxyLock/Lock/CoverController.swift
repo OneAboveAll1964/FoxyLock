@@ -70,15 +70,16 @@ final class CoverController {
         let cover: Cover
         let above: [CGWindowID]
         let below: [CGWindowID]
+        let visible: [CGRect]
     }
 
     private struct OrderBeforeActivation {
         let positions: [StandInPosition]
-        let isPaused: Bool
         let start: Date
     }
 
     private var orderBeforeActivation: OrderBeforeActivation?
+    private var clippedWindows: Set<Int> = []
 
     private(set) var focusedApp: String?
     private var awaitedApp: String?
@@ -365,18 +366,44 @@ final class CoverController {
         guard NSApp.activationPolicy() == .regular else { return }
         let positions = positionsBelowOthers()
         guard !positions.isEmpty else { return }
-        orderBeforeActivation = OrderBeforeActivation(positions: positions, isPaused: focusedApp == nil && ScreenUpdates.pause(),
-                                                      start: Date())
+        orderBeforeActivation = OrderBeforeActivation(positions: positions, start: Date())
+        clipToVisibleParts(positions)
     }
 
     private func restoreOrderAfterActivation() {
         guard let before = orderBeforeActivation else { return }
         orderBeforeActivation = nil
-        restore(before.positions, since: before.start, isPaused: before.isPaused) { _ in true }
+        restore(before.positions, since: before.start, until: settled(since: before.start, within: 0.08)) { [weak self] in
+            self?.unclip()
+        }
+    }
+
+    private func clipToVisibleParts(_ positions: [StandInPosition]) {
+        let clips = Dictionary(positions.map { ($0.cover.panel.windowNumber, Optional($0.visible)) }, uniquingKeysWith: { $1 })
+        clippedWindows.formUnion(clips.keys)
+        WindowClip.set(clips)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            MainActor.assumeIsolated { self?.unclip() }
+        }
+    }
+
+    private func unclip(_ covers: [Cover]? = nil) {
+        let windows = covers.map { clippedWindows.intersection($0.map(\.panel.windowNumber)) } ?? clippedWindows
+        guard !windows.isEmpty else { return }
+        clippedWindows.subtract(windows)
+        WindowClip.set(Dictionary(windows.map { ($0, nil) }, uniquingKeysWith: { $1 }))
+    }
+
+    private func settled(since start: Date, within limit: TimeInterval) -> (Bool) -> Bool {
+        var hasMoved = false
+        return { moved in
+            if moved { hasMoved = true }
+            return !moved && (hasMoved || Date().timeIntervalSince(start) > limit)
+        }
     }
 
     private func positionsBelowOthers(in stack: [TrackedWindow]? = nil) -> [StandInPosition] {
-        standInPositions(in: stack).map { StandInPosition(cover: $0.cover, above: $0.above, below: []) }
+        standInPositions(in: stack).map { StandInPosition(cover: $0.cover, above: $0.above, below: [], visible: $0.visible) }
     }
 
     func keepOrder(during change: () -> Void) {
@@ -385,7 +412,7 @@ final class CoverController {
         let start = Date()
         change()
         showNow()
-        restore(positions, since: start, isPaused: isPaused) { moved in moved || Date().timeIntervalSince(start) > 0.12 }
+        restore(positions, since: start, until: isPaused ? settled(since: start, within: 0.12) : nil) { ScreenUpdates.resume() }
     }
 
     private func standInPositions(in knownStack: [TrackedWindow]? = nil) -> [StandInPosition] {
@@ -397,21 +424,22 @@ final class CoverController {
         return stack.enumerated().compactMap { index, window in
             guard let cover = panels[window.id] else { return nil }
             return StandInPosition(cover: cover, above: stack[..<index].map(\.id),
-                                   below: stack[(index + 1)...].filter { $0.pid != ownPID }.map(\.id))
+                                   below: stack[(index + 1)...].filter { $0.pid != ownPID }.map(\.id),
+                                   visible: ScreenGeometry.visibleParts(of: window.bounds, under: stack[..<index].filter { $0.alpha > 0.9 }.map(\.bounds)))
         }
     }
 
-    private func restore(_ positions: [StandInPosition], since start: Date, isPaused: Bool,
-                         while isValid: @escaping () -> Bool = { true }, resumeWhen: @escaping (Bool) -> Bool) {
+    private func restore(_ positions: [StandInPosition], since start: Date, while isValid: @escaping () -> Bool = { true },
+                         until isSettled: ((Bool) -> Bool)? = nil, then release: @escaping @MainActor () -> Void = {}) {
         let hasMoved = isValid() && putBack(positions)
         if hasMoved { showNow() }
 
-        let staysPaused = isPaused && isValid() && !resumeWhen(hasMoved)
-        if isPaused && !staysPaused { ScreenUpdates.resume() }
-        guard staysPaused || (isValid() && !positions.isEmpty && Date().timeIntervalSince(start) < 0.6) else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (staysPaused ? 0.003 : 0.016)) { [weak self] in
+        let isWaiting = isSettled.map { isValid() && !$0(hasMoved) } ?? false
+        if isSettled != nil && !isWaiting { release() }
+        guard isWaiting || (isValid() && !positions.isEmpty && Date().timeIntervalSince(start) < 0.6) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isWaiting ? 0.003 : 0.016)) { [weak self] in
             MainActor.assumeIsolated {
-                self?.restore(positions, since: start, isPaused: staysPaused, while: isValid, resumeWhen: resumeWhen)
+                self?.restore(positions, since: start, while: isValid, until: isWaiting ? isSettled : nil, then: release)
             }
         }
     }
@@ -425,10 +453,12 @@ final class CoverController {
             guard let current = stack.firstIndex(of: panelID) else { continue }
             if let lowest = position.above.compactMap({ stack.firstIndex(of: $0) }).max() {
                 guard current < lowest else { continue }
+                WindowOrder.place(panel.windowNumber, .below, Int(stack[lowest]))
                 panel.order(.below, relativeTo: Int(stack[lowest]))
                 stack.insert(panelID, at: lowest + 1)
                 stack.remove(at: current)
             } else if let highest = position.below.compactMap({ stack.firstIndex(of: $0) }).min(), highest < current {
+                WindowOrder.place(panel.windowNumber, .above, Int(stack[highest]))
                 panel.order(.above, relativeTo: Int(stack[highest]))
                 stack.remove(at: current)
                 stack.insert(panelID, at: highest)
@@ -841,13 +871,15 @@ final class CoverController {
         let start = Date()
         var hiddenSince: Date?
         apps.forEach { $0.hide() }
-        restore(positions, since: start, isPaused: isPaused, while: { [weak self] in self?.focusedApp == focused }) { _ in
+        let isSettled = { (_: Bool) -> Bool in
             if Date().timeIntervalSince(start) > 0.1 { return true }
             guard apps.allSatisfy(\.isHidden) else { return false }
             let since = hiddenSince ?? Date()
             hiddenSince = since
             return NSApp.isActive && Date().timeIntervalSince(since) > 0.03
         }
+        restore(positions, since: start, while: { [weak self] in self?.focusedApp == focused },
+                until: isPaused ? isSettled : nil) { ScreenUpdates.resume() }
     }
 
     private func keepsHidden(_ id: String) -> Bool {
@@ -1508,6 +1540,7 @@ final class CoverController {
 
     private func takeFront(with id: String) {
         WindowCoordinator.shared.stayHidden()
+        unclip(covers.values.filter { $0.bundleID == id })
         keyCover(for: id)?.panel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -1535,7 +1568,7 @@ final class CoverController {
         frontmostID = nil
         leaveFocus()
         sync()
-        if !positions.isEmpty { restore(positions, since: Date(), isPaused: false) { _ in true } }
+        if !positions.isEmpty { restore(positions, since: Date()) }
         guard window.isVisible, Date().timeIntervalSince(lastUnlockAt) > 1 else { return }
         Log.windows.info("\(window.title, privacy: .public) window in front")
         engine.enteredOwnWindow()
@@ -1552,6 +1585,7 @@ final class CoverController {
         let own = covers.values
             .filter { $0.bundleID == id && !$0.isRemoving }
             .sorted { stackPosition($0) > stackPosition($1) }
+        unclip(own)
         for cover in own where !cover.isDormant && cover.panel.isVisible && cover.panel.isOnActiveSpace {
             let level = max(cover.panel.level.rawValue, NSWindow.Level.floating.rawValue)
             WindowOrder.bringForward(cover.panel.windowNumber, to: level)

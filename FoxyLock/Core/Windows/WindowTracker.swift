@@ -8,14 +8,16 @@ nonisolated struct TrackedWindow: Equatable, Sendable {
     let bounds: CGRect
     var shown: CGRect
     let order: Int
+    let alpha: Double
 
-    init(id: CGWindowID, pid: pid_t, layer: Int, bounds: CGRect, shown: CGRect? = nil, order: Int) {
+    init(id: CGWindowID, pid: pid_t, layer: Int, bounds: CGRect, shown: CGRect? = nil, order: Int, alpha: Double = 1) {
         self.id = id
         self.pid = pid
         self.layer = layer
         self.bounds = bounds
         self.shown = shown ?? bounds
         self.order = order
+        self.alpha = alpha
     }
 
     var isMainCandidate: Bool { layer == 0 && bounds.width >= 200 && bounds.height >= 150 }
@@ -121,7 +123,8 @@ final class WindowTracker {
                   let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
                   let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict) else { return nil }
-            return TrackedWindow(id: id, pid: pid, layer: 0, bounds: bounds, order: order)
+            return TrackedWindow(id: id, pid: pid, layer: 0, bounds: bounds, order: order,
+                                 alpha: entry[kCGWindowAlpha as String] as? Double ?? 1)
         }
     }
 
@@ -387,6 +390,21 @@ nonisolated enum ScreenGeometry {
     static func nearlyEqual(_ a: CGRect, _ b: CGRect, tolerance: CGFloat = 1) -> Bool {
         abs(a.minX - b.minX) <= tolerance && abs(a.minY - b.minY) <= tolerance
             && abs(a.width - b.width) <= tolerance && abs(a.height - b.height) <= tolerance
+    }
+
+    static func visibleParts(of rect: CGRect, under covering: [CGRect]) -> [CGRect] {
+        covering.reduce([rect]) { parts, cover in
+            parts.flatMap { part -> [CGRect] in
+                let hidden = part.intersection(cover)
+                guard !hidden.isEmpty else { return [part] }
+                return [
+                    CGRect(x: part.minX, y: part.minY, width: part.width, height: hidden.minY - part.minY),
+                    CGRect(x: part.minX, y: hidden.maxY, width: part.width, height: part.maxY - hidden.maxY),
+                    CGRect(x: part.minX, y: hidden.minY, width: hidden.minX - part.minX, height: hidden.height),
+                    CGRect(x: hidden.maxX, y: hidden.minY, width: part.maxX - hidden.maxX, height: hidden.height),
+                ].filter { !$0.isEmpty }
+            }
+        }
     }
 
     static func screen(containing rect: NSRect) -> NSScreen? {
