@@ -1,13 +1,4 @@
 #!/bin/zsh
-# Creates the self-signed certificate FoxyLock releases are signed with. macOS ties
-# permissions such as Accessibility to an app's signature, so releases signed with one
-# certificate keep them when people update. Run this once, on the Mac that makes releases;
-# scripts/release.sh uses it from then on. No Apple developer account is needed.
-#
-# The identity lives in a keychain of its own: kept out of the keychain search list, locked
-# except while signing, with a random password saved in your login keychain. Its private
-# key can't be exported. The script never replaces an existing identity, because a new
-# certificate would make every Mac ask for Accessibility again.
 set -euo pipefail
 umask 077
 

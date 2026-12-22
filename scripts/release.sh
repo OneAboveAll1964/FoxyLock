@@ -1,9 +1,4 @@
 #!/bin/zsh
-# release.sh [--ad-hoc]: builds a FoxyLock release from this checkout into build/release:
-# a Release build for Apple silicon and Intel, signed with FoxyLock's release identity
-# (see create-signing-identity.sh), packed as a DMG and a ZIP with SHA-256 checksums.
-# Without the identity it stops, because updating to an ad-hoc build asks for
-# Accessibility again; --ad-hoc packages one anyway.
 set -euo pipefail
 cd "${0:A:h}/.."
 

@@ -1,16 +1,13 @@
-# Xcode
 build/
 DerivedData/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 *.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
 
-# macOS
 .DS_Store
 *.swp
 *~
 
-# Archives and distribution
 *.dmg
 *.zip
 *.app

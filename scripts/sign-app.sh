@@ -1,7 +1,4 @@
 #!/bin/zsh
-# sign-app.sh <app or tool>: signs it with FoxyLock's release identity (see
-# create-signing-identity.sh), keeping its entitlements and the hardened runtime.
-# Exits 2 without touching it when this Mac has no identity.
 set -euo pipefail
 
 target=${1:?usage: sign-app.sh <app or tool>}
