@@ -92,6 +92,8 @@ final class CoverController {
     private var isRefreshingSpares = false
     private var models: [String: UnlockModel] = [:]
     private var frontmostID: String?
+    private var previousID: String?
+    private var goesBackUntil: Date?
     private var movedOnAt = Date.distantPast
     private var lastActivatedID: String?
     private static let promptAgents: Set<String> = ["com.apple.LocalAuthentication.UIAgent", "com.apple.SecurityAgent"]
@@ -176,6 +178,10 @@ final class CoverController {
                 self.becameActiveAt = Date()
                 self.restoreOrderAfterActivation()
                 if let focused = self.focusedApp { self.engine.enteredOwnWindow(lockScreenOf: focused) }
+                if let until = self.goesBackUntil, Date() < until {
+                    self.goBack()
+                    return
+                }
                 self.sync()
                 if let focused = self.focusedApp, let cover = self.keyCover(for: focused), !cover.panel.isKeyWindow {
                     cover.panel.makeKey()
@@ -1217,6 +1223,12 @@ final class CoverController {
             takeFrontBack()
             return
         }
+        if id == focusedApp, cameFrom == Bundle.main.bundleIdentifier, input.justTappedCommand {
+            goesBackUntil = now.addingTimeInterval(1)
+            raiseCovers(of: id)
+            focus(id, prompt: false)
+            return
+        }
         cameToFront(id)
         if engine.isLocked(id) {
             putAway.remove(id)
@@ -1385,7 +1397,23 @@ final class CoverController {
 
     private func cameToFront(_ id: String) {
         movedOnAt = Date()
+        goesBackUntil = nil
+        if let frontmostID, frontmostID != id { previousID = frontmostID }
         frontmostID = id
+    }
+
+    private func goBack() {
+        goesBackUntil = nil
+        let left = focusedApp
+        leaveFocus()
+        guard let previousID, previousID != left,
+              let previous = NSRunningApplication.runningApplications(withBundleIdentifier: previousID).first,
+              !previous.isTerminated, previous != .current else {
+            handFrontOn()
+            return
+        }
+        NSApp.yieldActivation(to: previous)
+        if !previous.activate(from: .current) { handFrontOn() }
     }
 
     private func handFrontOn() {

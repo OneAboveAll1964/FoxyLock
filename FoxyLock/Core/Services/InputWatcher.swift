@@ -11,6 +11,8 @@ final class InputWatcher {
     private var heldKeys: NSEvent.ModifierFlags = []
     private var heldButtons = 0
     private var lastClickElsewhere: (location: CGPoint, time: TimeInterval)?
+    private var dockWindowsAtCommand: Int?
+    private var tappedCommandAt: TimeInterval = 0
 
     private static let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
     private static let shortcutKeys: NSEvent.ModifierFlags = [.command, .control, .option, .function]
@@ -33,11 +35,13 @@ final class InputWatcher {
         tookFrontAt = now
         heldKeys = NSEvent.modifierFlags.intersection(Self.shortcutKeys)
         heldButtons = NSEvent.pressedMouseButtons
+        tappedCommandAt = 0
         usedShortcut()
     }
 
     func usedShortcut() {
         leftAt = 0
+        dockWindowsAtCommand = nil
     }
 
     var timeSinceInput: TimeInterval { now - max(typedAt, leftAt) }
@@ -45,6 +49,12 @@ final class InputWatcher {
     var wentElsewhere: Bool {
         now - leftAt < 1 || isClickingElsewhere
             || !NSEvent.modifierFlags.intersection(Self.shortcutKeys).subtracting(heldKeys).isEmpty
+    }
+
+    var justTappedCommand: Bool {
+        if now - tappedCommandAt < 0.3 { return true }
+        guard NSEvent.modifierFlags.isDisjoint(with: Self.shortcutKeys) else { return false }
+        return sawNoSwitcher
     }
 
     func clickElsewhere(within seconds: TimeInterval) -> CGPoint? {
@@ -74,11 +84,26 @@ final class InputWatcher {
 
     private func noteKeys(_ keys: NSEvent.ModifierFlags) {
         if leftAt > 0 || !keys.subtracting(heldKeys).isEmpty { leftAt = now }
+        if keys == .command, heldKeys.isEmpty {
+            dockWindowsAtCommand = Self.dockWindowCount()
+        } else {
+            if keys.isEmpty, sawNoSwitcher { tappedCommandAt = now }
+            dockWindowsAtCommand = nil
+        }
         heldKeys = keys
+    }
+
+    private var sawNoSwitcher: Bool {
+        dockWindowsAtCommand.map { Self.dockWindowCount() <= $0 } ?? false
     }
 
     private func noteClickElsewhere(_ event: NSEvent) {
         lastClickElsewhere = event.cgEvent.map { ($0.location, event.timestamp) }
         if event.timestamp > tookFrontAt { leftAt = event.timestamp }
+    }
+
+    private static func dockWindowCount() -> Int {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.filter { $0[kCGWindowOwnerName as String] as? String == "Dock" }.count
     }
 }
