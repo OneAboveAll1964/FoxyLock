@@ -3,11 +3,14 @@ import SwiftUI
 
 struct AppearancePane: View {
     @ObservedObject private var store = SettingsStore.shared
+    @ObservedObject private var accessibility = AccessibilityStatus.shared
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Form {
             Section {
                 CoverPreview(material: store.settings.coverMaterial,
+                             backdrop: backdrop,
                              showsIcon: store.settings.coverShowsAppIcon,
                              showsName: store.settings.coverShowsAppName,
                              sample: sample)
@@ -47,35 +50,43 @@ struct AppearancePane: View {
         .onAppear { accessibility.check() }
     }
 
-    @ObservedObject private var accessibility = AccessibilityStatus.shared
-
-    private var sample: (name: String, icon: NSImage) {
+    private var sample: (id: String, name: String, icon: NSImage) {
         let whatsApp: Set<String> = ["net.whatsapp.WhatsApp", "desktop.WhatsApp"]
         let apps = store.apps.sorted { whatsApp.contains($0.bundleIdentifier) && !whatsApp.contains($1.bundleIdentifier) }
-        if let app = apps.first { return (app.name, AppIcons.icon(for: app)) }
+        if let app = apps.first { return (app.bundleIdentifier, app.name, AppIcons.icon(for: app)) }
         for id in ["net.whatsapp.WhatsApp", "desktop.WhatsApp", "com.apple.MobileSMS"] {
             if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-                return (FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""),
+                return (id, FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""),
                         NSWorkspace.shared.icon(forFile: url.path))
             }
         }
-        return ("Messages", NSWorkspace.shared.icon(for: .application))
+        return ("sample", "Messages", NSWorkspace.shared.icon(for: .application))
+    }
+
+    private var backdrop: NSImage? {
+        let settings = store.settings
+        guard settings.coverMaterial != .solid else { return nil }
+        let isDark = settings.coverMaterial == .dark || colorScheme == .dark
+        let image = CoverBackdrop.image(for: sample.id, icon: settings.coverShowsAppIcon ? sample.icon : nil, dark: isDark)
+        return image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
     }
 
     private var materialSummary: String {
         switch store.settings.coverMaterial {
-        case .frosted: return "A light blur in Light Mode and a dark one in Dark Mode. The window's content can't be read through it."
-        case .dark: return "A dark blur in every appearance."
-        case .solid: return "A plain background with nothing showing through."
+        case .frosted: return "The app's own colors, softly blurred. Light in Light Mode and dark in Dark Mode, and nothing of the window shows through."
+        case .dark: return "The app's own colors on a dark background, in every appearance."
+        case .solid: return "A plain background without the app's colors."
         }
     }
 }
 
 private struct CoverPreview: View {
     let material: CoverMaterial
+    let backdrop: NSImage?
     let showsIcon: Bool
     let showsName: Bool
-    let sample: (name: String, icon: NSImage)
+    let sample: (id: String, name: String, icon: NSImage)
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ZStack {
@@ -89,34 +100,15 @@ private struct CoverPreview: View {
 
     private var window: some View {
         ZStack {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(0..<4, id: \.self) { row in
-                    HStack(spacing: 8) {
-                        Circle().fill(Color.green.opacity(0.7)).frame(width: 18, height: 18)
-                        RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.35))
-                            .frame(width: CGFloat(110 + (row * 37) % 90), height: 7)
-                    }
-                }
+            if let backdrop {
+                Image(nsImage: backdrop).resizable()
+            } else {
+                Color(nsColor: .windowBackgroundColor)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(nsColor: .textBackgroundColor))
-
-            background
 
             VStack(spacing: 7) {
                 if showsIcon {
-                    ZStack(alignment: .bottomTrailing) {
-                        Image(nsImage: sample.icon)
-                            .resizable()
-                            .frame(width: 38, height: 38)
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(4)
-                            .background(.orange, in: Circle())
-                            .offset(x: 3, y: 3)
-                    }
+                    LockedAppIcon(icon: sample.icon, size: 40)
                 }
                 if showsName {
                     Text("\(sample.name) is locked")
@@ -140,20 +132,7 @@ private struct CoverPreview: View {
             .environment(\.colorScheme, material == .dark ? .dark : colorScheme)
         }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.14), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
-    }
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    @ViewBuilder
-    private var background: some View {
-        switch material {
-        case .frosted:
-            Rectangle().fill(.thickMaterial)
-        case .dark:
-            Rectangle().fill(.ultraThickMaterial).environment(\.colorScheme, .dark)
-        case .solid:
-            Rectangle().fill(Color(nsColor: .windowBackgroundColor))
-        }
     }
 }

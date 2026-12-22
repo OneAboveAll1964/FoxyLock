@@ -110,24 +110,21 @@ final class CoverPanel: NSPanel {
 }
 
 final class CoverBackgroundView: NSView {
-    private let effectView = NSVisualEffectView()
-    private let tintView = NSView()
-    private let cornerRadius: CGFloat
+    private let backdropView = NSView()
+    private var appID = ""
+    private var icon: NSImage?
 
     init(content: NSView, cornerRadius: CGFloat) {
-        self.cornerRadius = cornerRadius
         super.init(frame: NSRect(x: 0, y: 0, width: 480, height: 360))
         wantsLayer = true
         layer?.cornerRadius = cornerRadius
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
+        layer?.borderWidth = 0.5
+        backdropView.wantsLayer = true
+        backdropView.layer?.contentsGravity = .resize
 
-        effectView.blendingMode = .behindWindow
-        effectView.state = .active
-        effectView.maskImage = Self.roundedMask(radius: cornerRadius)
-        tintView.wantsLayer = true
-
-        for view in [effectView, tintView, content] {
+        for view in [backdropView, content] {
             view.frame = bounds
             view.autoresizingMask = [.width, .height]
             addSubview(view)
@@ -141,23 +138,11 @@ final class CoverBackgroundView: NSView {
 
     private(set) var material: CoverMaterial = .frosted
 
-    func apply(_ material: CoverMaterial) {
+    func apply(_ material: CoverMaterial, for appID: String, icon: NSImage?) {
         self.material = material
-        switch material {
-        case .frosted:
-            effectView.isHidden = false
-            effectView.material = .fullScreenUI
-            effectView.appearance = nil
-            appearance = nil
-        case .dark:
-            effectView.isHidden = false
-            effectView.material = .hudWindow
-            effectView.appearance = NSAppearance(named: .vibrantDark)
-            appearance = NSAppearance(named: .darkAqua)
-        case .solid:
-            effectView.isHidden = true
-            appearance = nil
-        }
+        self.appID = appID
+        self.icon = icon
+        appearance = material == .dark ? NSAppearance(named: .darkAqua) : nil
         refreshColors()
     }
 
@@ -167,27 +152,12 @@ final class CoverBackgroundView: NSView {
     }
 
     private func refreshColors() {
+        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let color: NSColor
-            switch material {
-            case .frosted: color = NSColor.windowBackgroundColor.withAlphaComponent(0.25)
-            case .dark: color = NSColor.black.withAlphaComponent(0.35)
-            case .solid: color = NSColor.windowBackgroundColor
-            }
-            tintView.layer?.backgroundColor = color.cgColor
+            backdropView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            layer?.borderColor = (isDark ? NSColor.white.withAlphaComponent(0.22) : NSColor.black.withAlphaComponent(0.14)).cgColor
         }
-    }
-
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let edge = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
+        backdropView.layer?.contents = material == .solid ? nil : CoverBackdrop.image(for: appID, icon: icon, dark: isDark)
     }
 }
 

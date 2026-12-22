@@ -146,8 +146,15 @@ final class CoverController {
             }
         })
 
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.prepareBackdrops(for: self.store.apps.map(\.bundleIdentifier))
+            }
+        }
+
         store.$settings
-            .map { [$0.coverMaterial.rawValue, "\($0.allowTouchID)\($0.allowAppleWatch)\($0.allowMacPassword)"] }
+            .map { [$0.coverMaterial.rawValue, "\($0.coverShowsAppIcon)\($0.allowTouchID)\($0.allowAppleWatch)\($0.allowMacPassword)"] }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.appearanceChanged() }
@@ -171,6 +178,17 @@ final class CoverController {
 
         engine.shouldDeferAutoQuit = { [weak self] id in
             self?.focusedApp == id || NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id
+        }
+    }
+
+    private func prepareBackdrops(for ids: [String]) {
+        guard let id = ids.first, store.settings.coverMaterial != .solid else { return }
+        let icon = store.settings.coverShowsAppIcon ? Self.icon(for: id, engine: engine) : nil
+        let isDark = store.settings.coverMaterial == .dark
+            || NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        _ = CoverBackdrop.image(for: id, icon: icon, dark: isDark)
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.prepareBackdrops(for: Array(ids.dropFirst())) }
         }
     }
 
@@ -365,7 +383,7 @@ final class CoverController {
         }
         cover.layout.update(for: frame.size)
         if panel.alphaValue != 1 { panel.alphaValue = 1 }
-        if panel.hasShadow { panel.hasShadow = false }
+        updateShadow(of: cover)
 
         let level = raised ? max(NSWindow.Level.floating.rawValue, window.layer + 1) : window.layer
         if panel.level.rawValue != level {
@@ -391,6 +409,11 @@ final class CoverController {
             panel.order(.above, relativeTo: Int(window.id))
             cover.lastPlaced = now
         }
+    }
+
+    private func updateShadow(of cover: Cover) {
+        let standsAlone = keepsHidden(cover.bundleID) && !unparkable.contains(cover.bundleID)
+        if cover.panel.hasShadow != standsAlone { cover.panel.hasShadow = standsAlone }
     }
 
     private func handleMissing(_ cover: Cover, windowID: CGWindowID, now: Date) {
@@ -564,7 +587,6 @@ final class CoverController {
                 let panel = cover.panel
                 updateControls(cover)
                 if cover.isDragging { continue }
-                if !panel.hasShadow { panel.hasShadow = true }
                 if panel.alphaValue != 1 { panel.alphaValue = 1 }
                 if !cover.isDormant && panel.level == level && panel.isVisible { continue }
                 guard cover.isDormant || panel.isOnActiveSpace else { continue }
@@ -1239,9 +1261,13 @@ final class CoverController {
     }
 
     private func appearanceChanged() {
-        let material = store.settings.coverMaterial
-        for cover in allCovers { cover.background.apply(material) }
+        allCovers.forEach(updateBackground)
         models.values.forEach { $0.refresh() }
+    }
+
+    private func updateBackground(of cover: Cover) {
+        let icon = store.settings.coverShowsAppIcon ? models[cover.bundleID]?.icon : nil
+        cover.background.apply(store.settings.coverMaterial, for: cover.bundleID, icon: icon)
     }
 
     private var allCovers: [Cover] {
@@ -1263,10 +1289,11 @@ final class CoverController {
         let host = CoverHostingView(rootView: CoverView(model: model, layout: layout))
         host.sizingOptions = []
         let background = CoverBackgroundView(content: host, cornerRadius: Self.cornerRadius)
-        background.apply(store.settings.coverMaterial)
         panel.contentView = background
 
         let cover = Cover(bundleID: id, panel: panel, layout: layout, background: background)
+        updateBackground(of: cover)
+        updateShadow(of: cover)
         panel.allowsKey = { [weak self] in self?.focusedApp == id }
         panel.onMouseDown = { [weak self] in self?.coverClicked(id) }
         panel.onKeyEquivalent = { [weak self] event in self?.handleKeyEquivalent(event, for: id) ?? false }
@@ -1469,17 +1496,35 @@ final class CoverController {
         let panel = cover.panel
         panel.onMouseDown = nil
         panel.onKeyEquivalent = nil
+        panel.ignoresMouseEvents = true
         panel.makeFirstResponder(nil)
         guard animated, panel.isVisible else {
             panel.orderOut(nil)
             return
         }
+        fadeOut(cover, by: Date().addingTimeInterval(0.7))
+    }
+
+    private func fadeOut(_ cover: Cover, by deadline: Date) {
+        if Date() < deadline && isWaitingForWindow(cover) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { [weak self] in
+                MainActor.assumeIsolated { self?.fadeOut(cover, by: deadline) }
+            }
+            return
+        }
+        let panel = cover.panel
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.18
             panel.animator().alphaValue = 0
         } completionHandler: {
             panel.orderOut(nil)
         }
+    }
+
+    private func isWaitingForWindow(_ cover: Cover) -> Bool {
+        guard let windowID = cover.windowID, cover.panel.isOnActiveSpace,
+              engine.runningPIDs[cover.bundleID] != nil, !engine.isLocked(cover.bundleID) else { return false }
+        return tracker.exists(windowID) && !tracker.isOnScreenNow(windowID)
     }
 
     private func scheduleSync(after delay: TimeInterval) {
