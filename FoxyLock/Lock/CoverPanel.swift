@@ -24,6 +24,7 @@ final class CoverPanel: NSPanel {
         isMovable = false
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
+        canHide = false
         isReleasedWhenClosed = false
         becomesKeyOnlyIfNeeded = false
         isFloatingPanel = false

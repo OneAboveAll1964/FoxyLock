@@ -193,6 +193,16 @@ final class CoverController {
             }
         })
 
+        tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.willHideNotification,
+                                                             object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if !NSApp.isActive { self?.putStandInsAway() }
+            }
+        })
+        tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didHideNotification,
+                                                             object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handFrontOn() }
+        })
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -237,6 +247,11 @@ final class CoverController {
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated { self?.prepareBackdrops(for: Array(ids.dropFirst())) }
         }
+    }
+
+    private func putStandInsAway() {
+        putAway.formUnion(parked.filter { $0 != focusedApp && !isShowingWindows($0) })
+        scheduleSync(after: 0)
     }
 
     private func observeApp(_ center: NotificationCenter, _ name: Notification.Name,
@@ -1401,6 +1416,7 @@ final class CoverController {
     }
 
     private func takeFront(with id: String) {
+        WindowCoordinator.shared.stayHidden()
         keyCover(for: id)?.panel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

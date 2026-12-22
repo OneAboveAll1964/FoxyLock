@@ -57,6 +57,7 @@ final class MissionControlWatcher {
         window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
         window.isExcludedFromWindowsMenu = true
+        window.canHide = false
         window.animationBehavior = .none
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         window.orderFrontRegardless()

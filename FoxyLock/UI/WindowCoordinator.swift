@@ -53,6 +53,13 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         return true
     }
 
+    func stayHidden() {
+        guard NSApp.isHidden else { return }
+        [settingsWindow, onboardingWindow].forEach { $0?.orderOut(nil) }
+        NSApp.unhideWithoutActivation()
+        returnToMenuBarIfDone()
+    }
+
     private func present(_ window: NSWindow) {
         guard NSApp.activationPolicy() != .regular else {
             NSApp.activate(ignoringOtherApps: true)
