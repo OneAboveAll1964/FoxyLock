@@ -14,7 +14,7 @@ struct UnlockingPane: View {
                 MethodRow(symbol: "touchid", color: .pink, title: "Touch ID",
                           detail: touchIDDetail, isOn: $store.settings.allowTouchID)
                     .disabled(!auth.hasBiometricHardware)
-                if auth.hasBiometricHardware && !auth.biometryAvailable && store.settings.allowTouchID {
+                if auth.needsFingerprint && store.settings.allowTouchID {
                     LabeledContent("Add a fingerprint to use Touch ID with FoxyLock.") {
                         Button("Touch ID & Password…") { SystemSettingsLink.touchID() }
                     }
@@ -101,7 +101,8 @@ struct UnlockingPane: View {
 
     private var touchIDDetail: String {
         if !auth.hasBiometricHardware { return "This Mac has no Touch ID sensor." }
-        if !auth.biometryAvailable { return "No fingerprints added, or the lid is closed." }
+        if auth.needsFingerprint { return "No fingerprints added yet." }
+        if !auth.biometryAvailable { return "Not available right now, for example while the lid is closed." }
         return "Touch the sensor to unlock. Fastest and most private."
     }
 

@@ -30,6 +30,12 @@ final class Authenticator {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
     }
 
+    var needsFingerprint: Bool {
+        var error: NSError?
+        let isAvailable = LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        return !isAvailable && error?.code == LAError.biometryNotEnrolled.rawValue
+    }
+
     var hasBiometricHardware: Bool {
         let context = LAContext()
         var error: NSError?
