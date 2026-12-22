@@ -1,6 +1,5 @@
 import AppKit
 
-/// An app found on this Mac.
 nonisolated struct InstalledApp: Identifiable, Hashable, Sendable {
     let bundleID: String
     let name: String
@@ -8,7 +7,6 @@ nonisolated struct InstalledApp: Identifiable, Hashable, Sendable {
     var id: String { bundleID }
 }
 
-/// Finds the apps in the Applications folders, plus any app that is running.
 nonisolated enum InstalledApps {
     static func scan(running: [InstalledApp]) -> [InstalledApp] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -35,8 +33,6 @@ nonisolated enum InstalledApps {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// `.app` bundles in a folder and in its subfolders one level down, such
-    /// as the folders some suites install into.
     private static func appBundles(in folder: URL) -> [URL] {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]

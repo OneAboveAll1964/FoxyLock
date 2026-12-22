@@ -1,15 +1,12 @@
 import ServiceManagement
 
-/// Opens FoxyLock when you log in.
 enum LoginItem {
     static var status: SMAppService.Status { SMAppService.mainApp.status }
 
     static var isEnabled: Bool { status == .enabled }
 
-    /// macOS asks you to allow it in System Settings › General › Login Items.
     static var needsApproval: Bool { status == .requiresApproval }
 
-    /// Turns opening at login on or off. Returns an error message on failure.
     @discardableResult
     static func set(_ enabled: Bool) -> String? {
         do {

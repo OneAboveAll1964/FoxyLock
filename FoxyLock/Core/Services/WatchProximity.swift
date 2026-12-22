@@ -2,7 +2,6 @@ import Combine
 import CoreBluetooth
 import Foundation
 
-/// A Bluetooth device seen nearby that may be your Apple Watch.
 nonisolated struct NearbyDevice: Identifiable, Hashable, Sendable {
     let id: UUID
     var name: String
@@ -10,10 +9,6 @@ nonisolated struct NearbyDevice: Identifiable, Hashable, Sendable {
     var looksLikeWatch: Bool { name.localizedCaseInsensitiveContains("watch") }
 }
 
-/// Locks protected apps when your Apple Watch moves away from this Mac.
-///
-/// It only ever locks: a nearby watch never unlocks anything. The watch's
-/// signal strength is read over Bluetooth on this Mac and goes nowhere else.
 final class WatchProximity: NSObject, ObservableObject {
     static let shared = WatchProximity()
 
@@ -32,7 +27,6 @@ final class WatchProximity: NSObject, ObservableObject {
     @Published private(set) var candidates: [NearbyDevice] = []
     @Published private(set) var isChoosing = false
 
-    /// Called once each time the watch moves out of range.
     var onMovedAway: (() -> Void)?
 
     private var central: CBCentralManager?
@@ -48,7 +42,6 @@ final class WatchProximity: NSObject, ObservableObject {
 
     private static let weakReadingsBeforeAway = 3
     private static let silenceBeforeAway: TimeInterval = 30
-    /// How much stronger than the threshold the signal must be to count as back.
     private static let hysteresis = 5
 
     private var settings: AppSettings { SettingsStore.shared.settings }
@@ -64,8 +57,6 @@ final class WatchProximity: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.apply() }
     }
-
-    // MARK: Choosing a watch
 
     func beginChoosing() {
         isChoosing = true
@@ -92,8 +83,6 @@ final class WatchProximity: NSObject, ObservableObject {
         SettingsStore.shared.settings.watchName = nil
     }
 
-    // MARK: Monitoring
-
     private func apply() {
         let wanted = isChoosing || (settings.useWatchProximity && settings.watchIdentifier != nil)
         guard wanted else {
@@ -102,7 +91,6 @@ final class WatchProximity: NSObject, ObservableObject {
             return
         }
         if central == nil {
-            // Creating the manager asks for Bluetooth access the first time.
             central = CBCentralManager(delegate: self, queue: .main)
             return
         }
@@ -168,7 +156,6 @@ final class WatchProximity: NSObject, ObservableObject {
            let peripheral = central?.retrievePeripherals(withIdentifiers: [id]).first {
             connect(peripheral)
         }
-        // No signal at all for a while: the watch is out of reach.
         if let lastReading, Date().timeIntervalSince(lastReading) > Self.silenceBeforeAway {
             movedAway()
         }
@@ -210,8 +197,6 @@ final class WatchProximity: NSObject, ObservableObject {
 
     private func discovered(_ peripheral: CBPeripheral, advertisement: [String: Any], rssi: Int) {
         let now = Date()
-        // Advertisements arrive many times a second; while not connected,
-        // one reading a second is plenty.
         if peripheral.identifier == settings.watchIdentifier, watch?.state != .connected,
            now.timeIntervalSince(lastScanReading) >= 1 {
             lastScanReading = now

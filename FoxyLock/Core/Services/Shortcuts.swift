@@ -1,12 +1,9 @@
 import AppKit
 import Combine
 
-/// The global keyboard shortcuts, kept in step with Settings. They work in
-/// every app and need no permission.
 final class Shortcuts: ObservableObject {
     static let shared = Shortcuts()
 
-    /// Shortcuts that macOS or another app already uses, so they can't work.
     @Published private(set) var unavailable: Set<ShortcutAction> = []
 
     private var handlers: [ShortcutAction: () -> Void] = [:]
@@ -24,8 +21,6 @@ final class Shortcuts: ObservableObject {
             .sink { [weak self] _ in self?.registerAll() }
     }
 
-    /// Quiets every shortcut while you record a new one, so pressing a
-    /// combination that's already in use records it instead of running it.
     func suspend() {
         isSuspended = true
         HotKeyCenter.shared.unregisterAll()
@@ -36,8 +31,6 @@ final class Shortcuts: ObservableObject {
         registerAll()
     }
 
-    /// Whether `combo` is free for `action`: not used by another FoxyLock
-    /// shortcut, macOS or another app.
     func conflict(for combo: KeyCombo, action: ShortcutAction) -> String? {
         let settings = SettingsStore.shared.settings
         if let other = ShortcutAction.allCases.first(where: { $0 != action && settings.shortcut(for: $0) == combo }) {

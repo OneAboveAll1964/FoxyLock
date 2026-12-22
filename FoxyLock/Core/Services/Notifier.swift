@@ -1,7 +1,6 @@
 import Foundation
 import UserNotifications
 
-/// Posts FoxyLock's notifications (failed unlock attempts).
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Notifier()
 
@@ -11,7 +10,6 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = self
     }
 
-    /// Asks for permission to show notifications. Returns whether they are allowed.
     @discardableResult
     func requestAuthorization() async -> Bool {
         (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false

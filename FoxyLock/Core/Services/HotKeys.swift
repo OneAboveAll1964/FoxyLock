@@ -1,8 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Registers system-wide hotkeys with the Carbon event manager, which is
-/// built into macOS and needs no permission.
 final class HotKeyCenter {
     static let shared = HotKeyCenter()
 
@@ -14,11 +12,10 @@ final class HotKeyCenter {
     private var registrations: [UInt32: Registration] = [:]
     private var handler: EventHandlerRef?
     private var nextID: UInt32 = 1
-    private static let signature: OSType = 0x4658_4C4B // "FXLK"
+    private static let signature: OSType = 0x4658_4C4B
 
     private init() {}
 
-    /// Registers `combo`; returns `false` when macOS or another app already uses it.
     @discardableResult
     func register(_ combo: KeyCombo, action: @escaping () -> Void) -> Bool {
         installHandler()
@@ -39,8 +36,6 @@ final class HotKeyCenter {
         registrations.removeAll()
     }
 
-    /// Whether `combo` is free: not one of the system's own shortcuts
-    /// (Spotlight, Mission Control, screenshots…) and not refused by macOS.
     func isAvailable(_ combo: KeyCombo) -> Bool {
         if Self.systemShortcuts().contains(where: { $0.keyCode == combo.keyCode && $0.carbonModifiers == combo.carbonModifiers }) {
             return false
@@ -53,7 +48,6 @@ final class HotKeyCenter {
         return status == noErr
     }
 
-    /// The shortcuts macOS itself has turned on in System Settings › Keyboard.
     private static func systemShortcuts() -> [KeyCombo] {
         var unmanaged: Unmanaged<CFArray>?
         guard CopySymbolicHotKeys(&unmanaged) == noErr,
