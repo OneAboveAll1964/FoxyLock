@@ -1,76 +1,42 @@
 import Foundation
 
-/// Everything the user can set, saved as one JSON document.
 nonisolated struct AppSettings: Codable, Equatable, Sendable {
-    // MARK: Protection
-
-    /// The master switch.
     var isProtectionEnabled = true
 
-    /// Protection is paused until this moment. `Date.distantFuture` pauses
-    /// until the user resumes.
     var pausedUntil: Date?
-
-    // MARK: Locking
 
     var defaultLockStyle: LockStyle = .windows
     var defaultRules = LockRules()
-    /// Hide locked apps while they're in the background, leaving their lock
-    /// screens where their windows were.
     var keepLockedAppsHidden = true
-
-    // MARK: Unlocking
 
     var allowTouchID = true
     var allowAppleWatch = true
-    /// Accept the Mac login password in the lock screen's password field.
     var allowMacPassword = true
-    /// Start Touch ID as soon as you open a locked app.
     var promptTouchIDAutomatically = true
-    /// Unlocking one app unlocks every locked app.
     var unlockAllTogether = false
-    /// Failed attempts in a row before FoxyLock makes you wait.
     var attemptsBeforeDelay = 5
-
-    // MARK: Cover appearance
 
     var coverMaterial: CoverMaterial = .frosted
     var coverShowsAppIcon = true
     var coverShowsAppName = true
-    /// Close, hide and zoom buttons on lock screens, and moving them by their top edge.
     var showWindowControls = true
-
-    // MARK: Security
 
     var requireAuthForSettings = true
     var requireAuthToPause = true
     var requireAuthToQuit = true
 
-    // MARK: Menu bar & notifications
-
     var showMenuBarIcon = true
     var notifyOnFailedAttempt = true
     var playSoundOnFailure = true
 
-    // MARK: Activity
-
     var keepActivityLog = true
-
-    // MARK: Apple Watch proximity (experimental)
 
     var useWatchProximity = false
     var watchRSSIThreshold = -70
-    /// The Bluetooth identifier and name of the watch you chose.
     var watchIdentifier: UUID?
     var watchName: String?
 
-    // MARK: Keyboard shortcuts
-
-    /// Shortcuts you changed, by action. A stored `nil` means you removed it;
-    /// actions not listed use their default.
     var shortcuts: [String: KeyCombo?] = [:]
-
-    // MARK: First run
 
     var hasCompletedOnboarding = false
 
@@ -129,7 +95,6 @@ nonisolated struct AppSettings: Codable, Equatable, Sendable {
         shortcuts.updateValue(combo, forKey: action.rawValue)
     }
 
-    /// Whether protection is paused right now.
     func isPaused(at date: Date = Date()) -> Bool {
         guard let pausedUntil else { return false }
         return pausedUntil > date

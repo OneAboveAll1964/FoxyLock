@@ -1,6 +1,5 @@
 import Foundation
 
-/// An application the user protects with FoxyLock.
 nonisolated struct ProtectedApp: Codable, Identifiable, Hashable, Sendable {
     var bundleIdentifier: String
     var name: String
@@ -8,14 +7,10 @@ nonisolated struct ProtectedApp: Codable, Identifiable, Hashable, Sendable {
     var isEnabled = true
     var dateAdded = Date()
 
-    /// The lock style for this app, or `nil` to follow the default.
     var lockStyle: LockStyle?
 
-    /// Rules for this app, or `nil` to follow the default rules.
     var customRules: LockRules?
 
-    /// Quit the app once it has stayed locked this long, so its
-    /// notifications stop too.
     var autoQuit: Delay = .never
 
     var id: String { bundleIdentifier }

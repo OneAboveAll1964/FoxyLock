@@ -1,6 +1,5 @@
 import Foundation
 
-/// How an app was unlocked.
 nonisolated enum UnlockMethod: String, Codable, Sendable {
     case touchID
     case appleWatch
@@ -23,7 +22,6 @@ nonisolated enum UnlockMethod: String, Codable, Sendable {
     }
 }
 
-/// Why an app was locked.
 nonisolated enum LockReason: String, Codable, Sendable {
     case launched
     case quit
@@ -64,7 +62,6 @@ nonisolated enum LockReason: String, Codable, Sendable {
     }
 }
 
-/// One entry of the activity log.
 nonisolated struct ActivityEvent: Codable, Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, Sendable {
         case locked

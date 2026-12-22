@@ -1,36 +1,22 @@
 import Foundation
 
-/// When an unlocked app locks itself again.
-///
-/// Quitting a protected app always ends its session, so the next launch asks
-/// again; these rules add the other moments.
 nonisolated struct LockRules: Codable, Equatable, Hashable, Sendable {
-    /// Lock after you switch to another app and stay away this long.
     var afterSwitchingAway: Delay = .never
 
-    /// Lock after the Mac has had no keyboard or mouse input this long.
     var afterIdle: Delay = .minutes(5)
 
-    /// Lock this long after unlocking, however the app is used.
     var unlockLimit: Delay = .never
 
-    /// Lock when every window of the app is closed or minimized
-    /// (the app keeps running, for example WhatsApp after its window is closed).
     var whenWindowsClosed = true
 
-    /// Lock when the app is hidden (⌘H).
     var whenHidden = false
 
-    /// Lock when the Mac goes to sleep or the lid is closed.
     var onSleep = true
 
-    /// Lock when the screen locks, the screen saver starts or the displays sleep.
     var onScreenLock = true
 
-    /// Lock when you switch to another user account.
     var onUserSwitch = true
 
-    /// Lock when your Apple Watch moves away (only with Apple Watch proximity on).
     var whenWatchLeaves = true
 
     init() {}
@@ -55,14 +41,9 @@ nonisolated struct LockRules: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// How a locked app is kept out of sight.
 nonisolated enum LockStyle: String, Codable, CaseIterable, Identifiable, Sendable {
-    /// A lock screen in place of each of the app's windows; everything else stays usable.
     case windows
-    /// Keep the app out of sight until you unlock it; its lock screen shows
-    /// when you open the app.
     case hideApp
-    /// Blur the whole screen while you unlock the app.
     case fullScreen
 
     var id: String { rawValue }
@@ -92,13 +73,9 @@ nonisolated enum LockStyle: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 }
 
-/// The look of the cover drawn over a locked window.
 nonisolated enum CoverMaterial: String, Codable, CaseIterable, Identifiable, Sendable {
-    /// Frosted glass that follows Light and Dark mode.
     case frosted
-    /// Dark smoked glass.
     case dark
-    /// Opaque window background with no blur at all.
     case solid
 
     var id: String { rawValue }

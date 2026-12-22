@@ -1,11 +1,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// A key with modifiers, such as ⌃⌥⌘L.
 nonisolated struct KeyCombo: Codable, Equatable, Hashable, Sendable {
-    /// The virtual key code (layout independent, kVK_* values).
     var keyCode: UInt32
-    /// `NSEvent.ModifierFlags` raw value, limited to ⌘ ⌥ ⌃ ⇧.
     var modifiers: UInt
 
     init(keyCode: UInt32, modifiers: NSEvent.ModifierFlags) {
@@ -26,7 +23,6 @@ nonisolated struct KeyCombo: Codable, Equatable, Hashable, Sendable {
         return result
     }
 
-    /// The way macOS writes shortcuts in menus, e.g. "⌃⌥⌘L".
     var displayString: String {
         var text = ""
         if flags.contains(.control) { text += "⌃" }
@@ -36,14 +32,12 @@ nonisolated struct KeyCombo: Codable, Equatable, Hashable, Sendable {
         return text + KeyNames.name(for: keyCode)
     }
 
-    /// The character an `NSMenuItem` needs to show this shortcut.
     var menuKeyEquivalent: String? {
         if let special = KeyNames.menuEquivalents[Int(keyCode)] { return special }
         let character = KeyNames.character(for: keyCode)
         return character?.lowercased()
     }
 
-    /// Shortcuts need ⌘, ⌥ or ⌃, unless they use a function key.
     var isAllowed: Bool {
         if KeyNames.functionKeys.contains(Int(keyCode)) { return true }
         return !flags.intersection([.command, .option, .control]).isEmpty
@@ -52,7 +46,6 @@ nonisolated struct KeyCombo: Codable, Equatable, Hashable, Sendable {
     static let defaultLockAll = KeyCombo(keyCode: UInt32(kVK_ANSI_L), modifiers: [.control, .option, .command])
 }
 
-/// Names of keys as macOS shows them.
 nonisolated enum KeyNames {
     static let functionKeys: Set<Int> = [
         kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
@@ -96,7 +89,6 @@ nonisolated enum KeyNames {
         return character(for: keyCode)?.uppercased() ?? "Key \(keyCode)"
     }
 
-    /// The character the key types in the current keyboard layout.
     static func character(for keyCode: UInt32) -> String? {
         guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue()
                 ?? TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
@@ -119,7 +111,6 @@ nonisolated enum KeyNames {
     }
 }
 
-/// Things you can give a global keyboard shortcut.
 nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case lockAll
     case lockCurrentApp
