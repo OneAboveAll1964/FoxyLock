@@ -384,12 +384,13 @@ final class CoverController {
     private func clip(_ covers: [Cover], in stack: [TrackedWindow]) {
         let clips = covers.compactMap { cover -> (Int, [CGRect]?)? in
             let window = cover.panel.windowNumber
-            guard cover.panel.occlusionState.contains(.visible) else { return (window, []) }
-            guard !isShowingWindows(cover.bundleID),
-                  let index = stack.firstIndex(where: { Int($0.id) == window }) else { return nil }
-            let withShadow = stack[index].bounds.insetBy(dx: -100, dy: -100)
+            guard let index = stack.firstIndex(where: { Int($0.id) == window }) else { return nil }
+            let bounds = stack[index].bounds
             let covering = stack[..<index].filter { $0.alpha > 0.9 }.map(\.bounds)
-            return (window, ScreenGeometry.visibleParts(of: withShadow, under: covering))
+            let isOutOfSight = !cover.panel.occlusionState.contains(.visible)
+                && ScreenGeometry.visibleParts(of: bounds, under: covering).isEmpty
+            guard isOutOfSight || !isShowingWindows(cover.bundleID) else { return nil }
+            return (window, ScreenGeometry.visibleParts(of: bounds.insetBy(dx: -100, dy: -100), under: covering))
         }
         guard !clips.isEmpty else { return }
         clippedWindows.formUnion(clips.map(\.0))
@@ -786,6 +787,7 @@ final class CoverController {
     }
 
     private func wake(_ cover: Cover) {
+        unclip([cover])
         cover.isDormant = false
         cover.controls?.endHoverIfMouseLeft()
         cover.panel.alphaValue = 1
