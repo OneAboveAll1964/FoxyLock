@@ -18,6 +18,10 @@ All notable changes to FoxyLock are listed here. FoxyLock follows [Semantic Vers
 - Opening a locked app while another one is unlocked in front no longer ends at the other app's lock screen.
 - Leaving a lock screen right after it opened no longer leaves it on top of the app you went to, or brings you back to it.
 - ⌘Tab at a lock screen goes back to the app you came from. Before, you stayed at the same lock screen.
+- Opening an app from the Dock or a launcher while a lock screen is in front now brings that app forward. macOS kept it behind the lock screen, because of the password field.
+- Closing Mission Control at a lock screen leaves you at that lock screen.
+- Unlocking an app always brings that app to the front. Once in a while, another one came forward instead.
+- Quitting or updating FoxyLock no longer leaves an app it was hiding hidden.
 - Hiding FoxyLock with ⌘H, or with Hide Others in another app, no longer uncovers locked windows.
 - Lock screens come forward about 15 ms sooner when you switch to a locked app, so the app's window can't flash by first when the Mac is busy.
 - An app you hid yourself no longer shows for a moment before its lock screen when you open it.
