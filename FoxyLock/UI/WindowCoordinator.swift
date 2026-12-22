@@ -47,10 +47,23 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         onboardingWindow?.close()
     }
 
+    func bringBack() -> Bool {
+        guard let window = onboardingWindow ?? settingsWindow, window.isVisible || window === onboardingWindow else { return false }
+        present(window)
+        return true
+    }
+
     private func present(_ window: NSWindow) {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        guard NSApp.activationPolicy() != .regular else {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        CoverController.shared.keepOrder {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     private func makeSettingsWindow() -> NSWindow {
@@ -97,7 +110,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     private func returnToMenuBarIfDone() {
-        let open = [settingsWindow, onboardingWindow].contains { $0?.isVisible == true }
+        let open = [settingsWindow, onboardingWindow].contains { $0?.isVisible == true || $0?.isMiniaturized == true }
         if !open { NSApp.setActivationPolicy(.accessory) }
     }
 }

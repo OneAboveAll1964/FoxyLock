@@ -105,6 +105,26 @@ final class WindowTracker {
         return true
     }
 
+    var normalWindows: [TrackedWindow] {
+        stack.enumerated().compactMap { order, id in
+            guard layers[id] == 0, let pid = owners[id] else { return nil }
+            return TrackedWindow(id: id, pid: pid, layer: 0, bounds: ownBounds[id] ?? .zero, order: order)
+        }
+    }
+
+    func normalWindowsNow() -> [TrackedWindow] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        let list = (CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]) ?? []
+        return list.enumerated().compactMap { order, entry in
+            guard (entry[kCGWindowLayer as String] as? Int) == 0,
+                  let id = entry[kCGWindowNumber as String] as? CGWindowID,
+                  let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
+                  let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict) else { return nil }
+            return TrackedWindow(id: id, pid: pid, layer: 0, bounds: bounds, order: order)
+        }
+    }
+
     var isSliding: Bool { Date().timeIntervalSince(lastSlide) < 0.1 }
 
     private static func steadyBounds(of id: CGWindowID, shownAt shown: CGRect) -> CGRect {
@@ -122,10 +142,6 @@ final class WindowTracker {
             return false
         }
         return info[kCGWindowIsOnscreen as String] as? Bool ?? false
-    }
-
-    func frontWindow(of pid: pid_t) -> CGWindowID? {
-        stack.first { owners[$0] == pid && layers[$0] == 0 }
     }
 
     func hiddenWindows(of pids: Set<pid_t>) -> [TrackedWindow] {

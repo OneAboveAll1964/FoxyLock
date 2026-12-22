@@ -49,6 +49,37 @@ final class CoverController {
         }
     }
 
+    private final class KeyHolder: NSWindow {
+        init() {
+            super.init(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1), styleMask: .borderless, backing: .buffered, defer: false)
+            alphaValue = 0
+            ignoresMouseEvents = true
+            isReleasedWhenClosed = false
+            isExcludedFromWindowsMenu = true
+            animationBehavior = .none
+            collectionBehavior = [.transient, .ignoresCycle]
+            setAccessibilityElement(false)
+        }
+
+        override var canBecomeKey: Bool { true }
+    }
+
+    private lazy var keyHolder = KeyHolder()
+
+    private struct StandInPosition {
+        let cover: Cover
+        let above: [CGWindowID]
+        let below: [CGWindowID]
+    }
+
+    private struct OrderBeforeActivation {
+        let positions: [StandInPosition]
+        let isPaused: Bool
+        let start: Date
+    }
+
+    private var orderBeforeActivation: OrderBeforeActivation?
+
     private(set) var focusedApp: String?
     private var awaitedApp: String?
     private var arrivalDeadline = Date.distantPast
@@ -129,11 +160,16 @@ final class CoverController {
                                                              object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChanged() }
         })
+        tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.willBecomeActiveNotification,
+                                                             object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.noteOrderBeforeActivation() }
+        })
         tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                              object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.becameActiveAt = Date()
+                self.restoreOrderAfterActivation()
                 self.sync()
                 if let focused = self.focusedApp, let cover = self.keyCover(for: focused), !cover.panel.isKeyWindow {
                     cover.panel.makeKey()
@@ -151,7 +187,7 @@ final class CoverController {
                 guard let self, let window else { return }
                 if window is CoverPanel {
                     self.allCovers.forEach(self.updateControls)
-                } else {
+                } else if !(window is KeyHolder) {
                     self.yieldFocus(to: window)
                 }
             }
@@ -294,6 +330,86 @@ final class CoverController {
             }
         }
         sync()
+    }
+
+    private func noteOrderBeforeActivation() {
+        guard NSApp.activationPolicy() == .regular else { return }
+        let positions = positionsBelowOthers()
+        guard !positions.isEmpty else { return }
+        orderBeforeActivation = OrderBeforeActivation(positions: positions, isPaused: focusedApp == nil && ScreenUpdates.pause(),
+                                                      start: Date())
+    }
+
+    private func restoreOrderAfterActivation() {
+        guard let before = orderBeforeActivation else { return }
+        orderBeforeActivation = nil
+        restore(before.positions, since: before.start, isPaused: before.isPaused) { _ in true }
+    }
+
+    private func positionsBelowOthers(in stack: [TrackedWindow]? = nil) -> [StandInPosition] {
+        standInPositions(in: stack).map { StandInPosition(cover: $0.cover, above: $0.above, below: []) }
+    }
+
+    func keepOrder(during change: () -> Void) {
+        let positions = positionsBelowOthers()
+        let isPaused = !positions.isEmpty && NSApp.isActive && ScreenUpdates.pause()
+        let start = Date()
+        change()
+        showNow()
+        restore(positions, since: start, isPaused: isPaused) { moved in moved || Date().timeIntervalSince(start) > 0.12 }
+    }
+
+    private func standInPositions(in knownStack: [TrackedWindow]? = nil) -> [StandInPosition] {
+        let panels = Dictionary(covers.values
+            .filter { !$0.isRemoving && !$0.isDormant && $0.panel.isVisible && $0.panel.level == .normal }
+            .map { (CGWindowID($0.panel.windowNumber), $0) }, uniquingKeysWith: { first, _ in first })
+        guard !panels.isEmpty else { return [] }
+        let stack = knownStack ?? tracker.normalWindowsNow()
+        return stack.enumerated().compactMap { index, window in
+            guard let cover = panels[window.id] else { return nil }
+            return StandInPosition(cover: cover, above: stack[..<index].map(\.id),
+                                   below: stack[(index + 1)...].filter { $0.pid != ownPID }.map(\.id))
+        }
+    }
+
+    private func restore(_ positions: [StandInPosition], since start: Date, isPaused: Bool,
+                         while isValid: @escaping () -> Bool = { true }, resumeWhen: @escaping (Bool) -> Bool) {
+        let hasMoved = isValid() && putBack(positions)
+        if hasMoved { showNow() }
+
+        let staysPaused = isPaused && isValid() && !resumeWhen(hasMoved)
+        if isPaused && !staysPaused { ScreenUpdates.resume() }
+        guard staysPaused || (isValid() && !positions.isEmpty && Date().timeIntervalSince(start) < 0.6) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (staysPaused ? 0.003 : 0.016)) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.restore(positions, since: start, isPaused: staysPaused, while: isValid, resumeWhen: resumeWhen)
+            }
+        }
+    }
+
+    private func putBack(_ positions: [StandInPosition]) -> Bool {
+        var stack = tracker.normalWindowsNow().map(\.id)
+        var hasMoved = false
+        for position in positions where !position.cover.isRemoving && position.cover.panel.level == .normal {
+            let panel = position.cover.panel
+            let panelID = CGWindowID(panel.windowNumber)
+            guard let current = stack.firstIndex(of: panelID) else { continue }
+            if let lowest = position.above.compactMap({ stack.firstIndex(of: $0) }).max() {
+                guard current < lowest else { continue }
+                panel.order(.below, relativeTo: Int(stack[lowest]))
+                stack.insert(panelID, at: lowest + 1)
+                stack.remove(at: current)
+            } else if let highest = position.below.compactMap({ stack.firstIndex(of: $0) }).min(), highest < current {
+                panel.order(.above, relativeTo: Int(stack[highest]))
+                stack.remove(at: current)
+                stack.insert(panelID, at: highest)
+            } else {
+                continue
+            }
+            position.cover.lastPlaced = Date()
+            hasMoved = true
+        }
+        return hasMoved
     }
 
     func releaseHiddenApps() {
@@ -565,17 +681,14 @@ final class CoverController {
         remove(cover, animated: true)
     }
 
-    private var lockScreenIsInFront: Bool {
-        guard focusedApp != nil else { return false }
-        if !NSApp.isActive {
-            guard let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-                  LockEngine.passThroughApps.contains(front) else { return false }
-        }
-        return !NSApp.windows.contains { !($0 is CoverPanel) && $0.isVisible && $0.level == .normal }
+    private func isRaised(_ id: String) -> Bool {
+        id == focusedApp || id == frontmostID || hasReturned(id) || isComingForward(id)
     }
 
-    private func isRaised(_ id: String) -> Bool {
-        id == focusedApp || id == frontmostID || (parked.contains(id) && isShowingWindows(id)) || isComingForward(id)
+    private func hasReturned(_ id: String) -> Bool {
+        guard parked.contains(id), isShowingWindows(id) else { return false }
+        guard let requested = hideRequestedAt[id] else { return true }
+        return (unhiddenAt[id] ?? .distantPast) > requested || Date().timeIntervalSince(requested) > 1
     }
 
     private func isComingForward(_ id: String) -> Bool {
@@ -649,7 +762,27 @@ final class CoverController {
             parked.insert(id)
             hideRequestedAt[id] = now
             lastHideAt = now
-            showing.forEach { $0.hide() }
+            if focusedApp == nil {
+                showing.forEach { $0.hide() }
+            } else {
+                hideKeepingFront(showing)
+            }
+        }
+    }
+
+    private func hideKeepingFront(_ apps: [NSRunningApplication]) {
+        let focused = focusedApp
+        let positions = standInPositions()
+        let isPaused = NSApp.isActive && NSApp.activationPolicy() == .accessory && ScreenUpdates.pause()
+        let start = Date()
+        var hiddenSince: Date?
+        apps.forEach { $0.hide() }
+        restore(positions, since: start, isPaused: isPaused, while: { [weak self] in self?.focusedApp == focused }) { _ in
+            if Date().timeIntervalSince(start) > 0.1 { return true }
+            guard apps.allSatisfy(\.isHidden) else { return false }
+            let since = hiddenSince ?? Date()
+            hiddenSince = since
+            return NSApp.isActive && Date().timeIntervalSince(since) > 0.03
         }
     }
 
@@ -700,7 +833,6 @@ final class CoverController {
         let hiddenApps = parked.filter { !isShowingWindows($0) }
         guard !hiddenApps.isEmpty else { return }
         removeClosedStandIns(of: hiddenApps, now: now)
-        let atLockScreen = lockScreenIsInFront
         let keyPanel = focusedApp.flatMap { keyCover(for: $0) }?.panel
 
         for id in hiddenApps {
@@ -712,7 +844,7 @@ final class CoverController {
                 continue
             }
             let focused = id == focusedApp
-            let raised = focused || atLockScreen || isComingForward(id) || id == awaitedApp
+            let raised = focused || isComingForward(id) || id == awaitedApp
             let level: NSWindow.Level = raised ? .floating : .normal
             for cover in list {
                 let panel = cover.panel
@@ -720,6 +852,7 @@ final class CoverController {
                 if cover.isDragging { continue }
                 if panel.alphaValue != 1 { panel.alphaValue = 1 }
                 if !cover.isDormant && panel.level == level && panel.isVisible { continue }
+                let wasInFront = !cover.isDormant && panel.isVisible && panel.level == .floating
                 let isWaking = cover.isDormant
                 if isWaking || !panel.isOnActiveSpace {
                     cover.isDormant = false
@@ -731,10 +864,10 @@ final class CoverController {
                     panel.orderFrontRegardless()
                 } else if raised, let keyPanel, keyPanel !== panel, keyPanel.isVisible {
                     panel.order(.below, relativeTo: keyPanel.windowNumber)
-                } else if raised {
+                } else if raised || (wasInFront && focusedApp != nil) {
                     panel.orderFrontRegardless()
                 } else {
-                    orderBelowFrontApp(panel)
+                    isWaking ? panel.orderBack(nil) : lower(cover)
                 }
                 cover.lastPlaced = now
                 keepOnScreen(cover)
@@ -781,15 +914,53 @@ final class CoverController {
         tracker.stackIndex[CGWindowID(cover.panel.windowNumber)] ?? Int.max
     }
 
-    private func orderBelowFrontApp(_ panel: NSPanel) {
+    private func lower(_ cover: Cover) {
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        if let front, front != ownPID, let windowID = tracker.frontWindow(of: front), tracker.isOnScreenNow(windowID) {
-            panel.order(.below, relativeTo: Int(windowID))
-        } else if let own = NSApp.windows.first(where: { !($0 is CoverPanel) && $0.isVisible && $0.level == .normal }) {
-            panel.order(.below, relativeTo: own.windowNumber)
+        let stack = tracker.normalWindowsNow()
+        if front == ownPID, let own = stack.first(where: isOwnWindow) {
+            cover.panel.order(.below, relativeTo: Int(own.id))
+        } else if let target = raisedWindow(of: front, in: stack) {
+            cover.panel.order(.below, relativeTo: Int(target.id))
         } else {
-            panel.orderFrontRegardless()
+            cover.panel.orderFrontRegardless()
+            if front != ownPID { confirmLowered(cover, below: front, after: [0.05, 0.1]) }
         }
+    }
+
+    private func confirmLowered(_ cover: Cover, below front: pid_t?, after delays: [TimeInterval]) {
+        guard let delay = delays.first else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.focusedApp == nil, !cover.isRemoving, !cover.isDormant,
+                      cover.panel.isVisible, cover.panel.level == .normal,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == front else { return }
+                let stack = self.tracker.normalWindowsNow()
+                let anyWindow = delays.count == 1 ? stack.first { $0.pid == front } : nil
+                if let target = self.raisedWindow(of: front, in: stack) ?? anyWindow,
+                   let position = stack.firstIndex(where: { $0.id == CGWindowID(cover.panel.windowNumber) }),
+                   position < stack.firstIndex(of: target) ?? 0 {
+                    cover.panel.order(.below, relativeTo: Int(target.id))
+                    cover.lastPlaced = Date()
+                }
+                self.confirmLowered(cover, below: front, after: Array(delays.dropFirst()))
+            }
+        }
+    }
+
+    private func raisedWindow(of pid: pid_t?, in stack: [TrackedWindow]) -> TrackedWindow? {
+        let raised = stack.prefix { $0.pid == pid }
+        return wasClicked(raised.first) ? raised.first : raised.last
+    }
+
+    private func isOwnWindow(_ window: TrackedWindow) -> Bool {
+        window.pid == ownPID && !allCovers.contains { $0.panel.windowNumber == Int(window.id) }
+    }
+
+    private func wasClicked(_ window: TrackedWindow?) -> Bool {
+        guard let window, let mouse = CGEvent(source: nil)?.location, window.bounds.contains(mouse) else { return false }
+        let sinceClick = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown)
+        let sinceKey = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+        return sinceClick < 0.6 && sinceClick < sinceKey
     }
 
     private func keepOnScreen(_ cover: Cover) {
@@ -1069,8 +1240,7 @@ final class CoverController {
 
     private func takeFrontBack() {
         guard let focused = focusedApp else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        keyCover(for: focused)?.panel.makeKeyAndOrderFront(nil)
+        takeFront(with: focused)
         models[focused]?.requestPasswordFocus()
     }
 
@@ -1200,8 +1370,7 @@ final class CoverController {
         }
         sync()
 
-        NSApp.activate(ignoringOtherApps: true)
-        keyCover(for: id)?.panel.makeKeyAndOrderFront(nil)
+        takeFront(with: id)
         models[id]?.refresh()
 
         let promptsNow = prompt && store.settings.promptTouchIDAutomatically
@@ -1231,17 +1400,34 @@ final class CoverController {
         }
     }
 
+    private func takeFront(with id: String) {
+        keyCover(for: id)?.panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     private func leaveFocus() {
         guard let focused = focusedApp else { return }
         models[focused]?.cancelPrompt()
         focusedApp = nil
         removeCurtains(animated: true)
+        forgetKeyPanel()
+    }
+
+    private func forgetKeyPanel() {
+        guard NSApp.keyWindow == nil || NSApp.keyWindow is CoverPanel else { return }
+        keyHolder.makeKeyAndOrderFront(nil)
+        keyHolder.orderOut(nil)
     }
 
     private func yieldFocus(to window: NSWindow) {
+        let positions = focusedApp == nil ? [] : positionsBelowOthers(in: tracker.normalWindows)
+        if focusedApp != nil, window.isVisible, window.canBecomeMain, window.sheetParent == nil {
+            window.orderFront(nil)
+        }
         frontmostID = nil
         leaveFocus()
         sync()
+        if !positions.isEmpty { restore(positions, since: Date(), isPaused: false) { _ in true } }
         guard window.isVisible, Date().timeIntervalSince(lastUnlockAt) > 1 else { return }
         Log.windows.info("\(window.title, privacy: .public) window in front")
         engine.enteredOwnWindow()
