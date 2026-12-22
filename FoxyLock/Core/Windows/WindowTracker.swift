@@ -6,7 +6,17 @@ nonisolated struct TrackedWindow: Equatable, Sendable {
     let pid: pid_t
     let layer: Int
     let bounds: CGRect
+    var shown: CGRect
     let order: Int
+
+    init(id: CGWindowID, pid: pid_t, layer: Int, bounds: CGRect, shown: CGRect? = nil, order: Int) {
+        self.id = id
+        self.pid = pid
+        self.layer = layer
+        self.bounds = bounds
+        self.shown = shown ?? bounds
+        self.order = order
+    }
 
     var isMainCandidate: Bool { layer == 0 && bounds.width >= 200 && bounds.height >= 150 }
 }
@@ -24,6 +34,8 @@ final class WindowTracker {
     private(set) var layers: [CGWindowID: Int] = [:]
     private(set) var ownBounds: [CGWindowID: CGRect] = [:]
     private(set) var lastSpaceChange = Date.distantPast
+    private var slideOffsets: [CGWindowID: CGVector] = [:]
+    private var lastSlide = Date.distantPast
 
     private var watched: Set<pid_t> = []
     private var intensive = false
@@ -93,6 +105,14 @@ final class WindowTracker {
         return true
     }
 
+    var isSliding: Bool { Date().timeIntervalSince(lastSlide) < 0.1 }
+
+    private static func steadyBounds(of id: CGWindowID, shownAt shown: CGRect) -> CGRect {
+        guard let steady = Desktops.frame(of: id), abs(steady.width - shown.width) <= 1, abs(steady.height - shown.height) <= 1,
+              abs(steady.minX - shown.minX) > 1 || abs(steady.minY - shown.minY) > 1 else { return shown }
+        return steady
+    }
+
     func isOnScreen(_ id: CGWindowID) -> Bool {
         stackIndex[id] != nil
     }
@@ -116,9 +136,17 @@ final class WindowTracker {
                   let pid = entry[kCGWindowOwnerPID as String] as? pid_t, pids.contains(pid),
                   (entry[kCGWindowLayer as String] as? Int ?? 0) == 0,
                   (entry[kCGWindowIsOnscreen as String] as? Bool ?? false) == false,
+                  (entry[kCGWindowAlpha as String] as? Double ?? 1) > 0.01,
                   let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict) else { return nil }
             return TrackedWindow(id: id, pid: pid, layer: 0, bounds: bounds, order: 0)
+        }
+    }
+
+    func windowsOnOtherDesktops(of pids: Set<pid_t>) -> [TrackedWindow] {
+        hiddenWindows(of: pids).filter { window in
+            window.bounds.width >= 40 && window.bounds.height >= 30
+                && Desktops.isOrderedIn(window.id) && Desktops.hidden(holding: window.id) != nil
         }
     }
 
@@ -176,6 +204,7 @@ final class WindowTracker {
         var newOwners: [CGWindowID: pid_t] = [:]
         var newLayers: [CGWindowID: Int] = [:]
         var newOwnBounds: [CGWindowID: CGRect] = [:]
+        var newOffsets: [CGWindowID: CGVector] = [:]
         var seenPIDs = Set<pid_t>()
         newStack.reserveCapacity(list.count)
 
@@ -202,17 +231,21 @@ final class WindowTracker {
             let alpha = entry[kCGWindowAlpha as String] as? Double ?? 1
             guard alpha > 0.01,
                   let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: boundsDict),
-                  bounds.width >= 40, bounds.height >= 30 else { continue }
+                  let shown = CGRect(dictionaryRepresentation: boundsDict),
+                  shown.width >= 40, shown.height >= 30 else { continue }
+            let bounds = Self.steadyBounds(of: id, shownAt: shown)
+            if bounds != shown { newOffsets[id] = CGVector(dx: shown.minX - bounds.minX, dy: shown.minY - bounds.minY) }
             newWindows[host, default: []].append(
-                TrackedWindow(id: id, pid: pid, layer: layer, bounds: bounds, order: order)
+                TrackedWindow(id: id, pid: pid, layer: layer, bounds: bounds, shown: shown, order: order)
             )
         }
         if hosts.count > seenPIDs.count + 32 {
             hosts = hosts.filter { seenPIDs.contains($0.key) }
         }
 
-        let changed = newWindows != windowsByPID || newStack != stack
+        if newOffsets != slideOffsets { lastSlide = Date() }
+        slideOffsets = newOffsets
+        let changed = newWindows != windowsByPID || newStack != stack || newOwnBounds != ownBounds
         windowsByPID = newWindows
         stack = newStack
         stackIndex = newIndex

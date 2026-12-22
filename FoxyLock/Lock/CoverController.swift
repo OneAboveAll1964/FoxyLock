@@ -32,6 +32,7 @@ final class CoverController {
         var unzoomedFrame: CGRect?
         var sharesSpace = false
         var unlistedSince: Date?
+        var goneSince: Date?
         var coveringSince = Date.distantPast
         var expectedFrame: NSRect?
 
@@ -49,6 +50,9 @@ final class CoverController {
     }
 
     private(set) var focusedApp: String?
+    private var awaitedApp: String?
+    private var arrivalDeadline = Date.distantPast
+    private var promptsOnArrival: String?
 
     private var covers: [CGWindowID: Cover] = [:]
     private var placeholders: [String: [Cover]] = [:]
@@ -63,6 +67,9 @@ final class CoverController {
         didSet { if parked != oldValue { saveParked() } }
     }
     private var leftHidden: Set<String> = []
+    private var windowsElsewhere: [String: [TrackedWindow]] = [:]
+    private var checkedDesktopsFor: Set<String> = []
+    private var lastDesktopCheck = Date.distantPast
     private var unhiddenAt: [String: Date] = [:]
     private var hideRequestedAt: [String: Date] = [:]
     private var activatedAt: [String: Date] = [:]
@@ -274,12 +281,17 @@ final class CoverController {
         if overviewIsOpen { hideLockedAppsForOverview(skipping: [frontmostID, focusedApp]) }
 
         if let front = frontmostID, locked.contains(front), focusedApp == nil, isInUse(front) {
-            if hasSomethingToCover(front) {
+            coverOtherDesktops(now: Date())
+            if hasSomethingToCover(front) && !isElsewhere(front) {
                 raiseCovers(of: front)
                 focus(front, prompt: false)
                 return
             }
-            stepAside(from: front)
+            if isOnItsWay(front) || isExpectingWindows(front) {
+                awaitedApp = front
+            } else if !(windowsElsewhere[front] ?? []).contains(where: isFullScreen) {
+                stepAside(from: front)
+            }
         }
         sync()
     }
@@ -312,18 +324,7 @@ final class CoverController {
 
             for window in windows {
                 seen.insert(window.id)
-                let cover: Cover
-                if let existing = covers[window.id] {
-                    cover = existing
-                } else {
-                    let placeholder = takePlaceholder(for: id, near: window.bounds)
-                    cover = placeholder ?? makeCover(for: id)
-                    cover.windowID = window.id
-                    cover.expires = nil
-                    cover.coveringSince = now
-                    cover.expectedFrame = placeholder?.panel.frame
-                    covers[window.id] = cover
-                }
+                let cover = assignCover(for: id, over: window, now: now)
                 cover.missingSince = nil
                 if cover.isDormant { wake(cover) }
                 place(cover, over: window, raised: raised)
@@ -332,6 +333,7 @@ final class CoverController {
             if !windows.isEmpty { restoringFromOverview[id] = nil }
         }
 
+        coverOtherDesktops(now: now)
         for (windowID, cover) in covers where !seen.contains(windowID) {
             handleMissing(cover, windowID: windowID, now: now)
         }
@@ -349,16 +351,123 @@ final class CoverController {
             }
         }
 
+        checkAwaitedApp()
+
         MissionControlWatcher.shared.setActive(showingWindows || overviewIsOpen || !hiddenForOverview.isEmpty)
     }
 
-    private func place(_ cover: Cover, over window: TrackedWindow, raised: Bool) {
+    private func checkAwaitedApp() {
+        guard let id = awaitedApp, !overviewIsOpen else { return }
+        guard id == frontmostID, focusedApp == nil, engine.isLocked(id) else {
+            awaitedApp = nil
+            return
+        }
+        let isOnItsWay = isOnItsWay(id)
+        if hasSomethingToCover(id) && !isOnItsWay {
+            awaitedApp = nil
+            raiseCovers(of: id)
+            focus(id, prompt: true)
+        } else if isOnItsWay || isExpectingWindows(id) {
+            tracker.burst(0.5)
+            scheduleSync(after: 0.25)
+        } else {
+            awaitedApp = nil
+            frontmostID = nil
+            stepAside(from: id)
+        }
+    }
+
+    private func isExpectingWindows(_ id: String) -> Bool {
+        (windowsExpectedUntil[id] ?? .distantPast) > Date()
+    }
+
+    private func isOnItsWay(_ id: String) -> Bool {
+        Date() < arrivalDeadline && isElsewhere(id)
+    }
+
+    private func isElsewhere(_ id: String) -> Bool {
+        guard Desktops.isAvailable, placeholders[id]?.isEmpty != false,
+              tracker.windows(for: engine.pids(for: id)).isEmpty else { return false }
+        let own = covers.values.filter { $0.bundleID == id && !$0.isRemoving && !$0.isDormant && $0.panel.isVisible }
+        return !own.isEmpty && own.allSatisfy {
+            !$0.panel.isOnActiveSpace && !tracker.isOnScreen(CGWindowID($0.panel.windowNumber))
+        }
+    }
+
+    private func assignCover(for id: String, over window: TrackedWindow, now: Date) -> Cover {
+        if let existing = covers[window.id] { return existing }
+        let placeholder = Desktops.hidden(holding: window.id) == nil ? takePlaceholder(for: id, near: window.bounds) : nil
+        let cover = placeholder ?? makeCover(for: id)
+        cover.windowID = window.id
+        cover.expires = nil
+        cover.coveringSince = now
+        cover.expectedFrame = placeholder?.panel.frame
+        covers[window.id] = cover
+        return cover
+    }
+
+    private func coverOtherDesktops(now: Date) {
+        guard Desktops.isAvailable, !overviewIsOpen else { return }
+        let ids = Set(engine.lockedRunningIDs.filter(isShowingWindows))
+        windowsElsewhere = windowsElsewhere.filter { ids.contains($0.key) }
+        guard !ids.isEmpty else {
+            checkedDesktopsFor.removeAll()
+            return
+        }
+        scheduleSync(after: 1.05)
+        guard ids != checkedDesktopsFor || now.timeIntervalSince(lastDesktopCheck) > 1 else { return }
+        checkedDesktopsFor = ids
+        lastDesktopCheck = now
+
+        let windows = tracker.windowsOnOtherDesktops(of: Set(ids.flatMap { engine.pids(for: $0) }))
+        for id in ids {
+            let pids = engine.pids(for: id)
+            let own = windows.filter { pids.contains($0.pid) }
+            windowsElsewhere[id] = own
+            for window in own {
+                let cover = assignCover(for: id, over: window, now: now)
+                cover.isDormant = false
+                place(cover, over: window, raised: isRaised(id), elsewhere: true)
+            }
+        }
+        for (windowID, cover) in covers where ids.contains(cover.bundleID) {
+            guard cover.panel.isVisible, !cover.panel.isOnActiveSpace, !Desktops.isOrderedIn(windowID) else {
+                cover.goneSince = nil
+                continue
+            }
+            let since = cover.goneSince ?? now
+            cover.goneSince = since
+            if now.timeIntervalSince(since) > 0.5 { remove(cover, animated: false) }
+        }
+    }
+
+    private func joinDesktop(of windowID: CGWindowID, _ cover: Cover, at level: NSWindow.Level) -> Bool {
+        guard let desktop = Desktops.one(holding: windowID) else { return false }
+        let panel = cover.panel
+        let panelID = CGWindowID(panel.windowNumber)
+        let isShowing = Desktops.showing.contains(desktop)
+        let isThere = panel.isVisible ? Desktops.all(holding: panelID).contains(desktop) : isShowing && panel.isOnActiveSpace
+        if isThere && isShowing { return false }
+        if !isThere {
+            if !panel.isVisible { panel.level = .normal }
+            Desktops.move(panelID, to: desktop)
+            panel.order(.above, relativeTo: Int(windowID))
+            cover.lastPlaced = Date()
+        }
+        if panel.level != level {
+            panel.level = level
+            cover.lastPlaced = Date()
+        }
+        return true
+    }
+
+    private func place(_ cover: Cover, over window: TrackedWindow, raised: Bool, elsewhere: Bool = false) {
         let panel = cover.panel
         let now = Date()
-        cover.sharesSpace = true
+        if !elsewhere { cover.sharesSpace = true }
         if cover.isDragging { return }
         defer {
-            lookUpButtons(of: cover, over: window)
+            if !elsewhere { lookUpButtons(of: cover, over: window) }
             updateControls(cover)
         }
 
@@ -366,7 +475,7 @@ final class CoverController {
 
         if panel.isVisible, now.timeIntervalSince(cover.lastPlaced) > 0.25,
            let shown = tracker.ownBounds[CGWindowID(panel.windowNumber)],
-           !ScreenGeometry.nearlyEqual(shown, ScreenGeometry.windowServerFrame(fromAppKit: panel.frame)) {
+           abs(shown.width - panel.frame.width) > 1 || abs(shown.height - panel.frame.height) > 1 {
             scheduleSync(after: 0.1)
             return
         }
@@ -389,27 +498,27 @@ final class CoverController {
         if panel.alphaValue != 1 { panel.alphaValue = 1 }
         updateShadow(of: cover)
 
-        let level = raised ? max(NSWindow.Level.floating.rawValue, window.layer + 1) : window.layer
-        if panel.level.rawValue != level {
-            panel.level = NSWindow.Level(rawValue: level)
+        let level = NSWindow.Level(rawValue: raised ? max(NSWindow.Level.floating.rawValue, window.layer + 1) : window.layer)
+        let mayBeApart = elsewhere || tracker.isSliding || !panel.isVisible || !panel.isOnActiveSpace
+        if mayBeApart, joinDesktop(of: window.id, cover, at: level) { return }
+        if panel.level != level {
+            panel.level = level
             cover.lastPlaced = now
         }
 
-        let settlingSpaces = now.timeIntervalSince(tracker.lastSpaceChange) < 0.8
+        let isLeftBehind = !Desktops.isAvailable && !panel.isOnActiveSpace && now.timeIntervalSince(tracker.lastSpaceChange) >= 0.8
         if raised {
-            if !panel.isVisible || (!panel.isOnActiveSpace && !settlingSpaces) {
+            if !panel.isVisible || isLeftBehind {
                 if panel.isVisible { panel.orderOut(nil) }
                 panel.orderFrontRegardless()
                 cover.lastPlaced = now
             }
-        } else if !panel.isVisible
-                    || (!panel.isOnActiveSpace && !settlingSpaces)
-                    || !tracker.isDirectlyAbove(CGWindowID(panel.windowNumber), window.id) {
+        } else if !panel.isVisible || isLeftBehind || !tracker.isDirectlyAbove(CGWindowID(panel.windowNumber), window.id) {
             guard tracker.isOnScreenNow(window.id) else {
                 scheduleSync(after: 0.05)
                 return
             }
-            if panel.isVisible && !panel.isOnActiveSpace && !settlingSpaces { panel.orderOut(nil) }
+            if panel.isVisible && isLeftBehind { panel.orderOut(nil) }
             panel.order(.above, relativeTo: Int(window.id))
             cover.lastPlaced = now
         }
@@ -481,6 +590,8 @@ final class CoverController {
         cover.isDormant = false
         cover.controls?.endHoverIfMouseLeft()
         cover.panel.alphaValue = 1
+        if let windowID = cover.windowID, joinDesktop(of: windowID, cover, at: .floating) { return }
+        cover.panel.level = .floating
         cover.panel.orderFrontRegardless()
         cover.lastPlaced = Date()
     }
@@ -497,6 +608,10 @@ final class CoverController {
     private func parkApps(now: Date) {
         guard !overviewIsOpen else { return }
         if NSApp.isActive && focusedApp == nil { return }
+        if tracker.isSliding {
+            scheduleSync(after: 0.12)
+            return
+        }
         for id in engine.lockedRunningIDs where !unparkable.contains(id) && keepsHidden(id) {
             let showing = engine.runningApplications(for: id).filter { !$0.isHidden }
             guard !showing.isEmpty else { continue }
@@ -512,9 +627,11 @@ final class CoverController {
                 continue
             }
             let windows = tracker.windows(for: engine.pids(for: id))
-            if !parked.contains(id) && windows.isEmpty { continue }
-            guard windows.allSatisfy(isCovered), !windows.contains(where: isFullScreen) else { continue }
-            let settledAt = [deactivatedAt[id], NSApp.isActive ? becameActiveAt : nil]
+            let elsewhere = windowsElsewhere[id] ?? []
+            if !parked.contains(id) && windows.isEmpty && elsewhere.isEmpty { continue }
+            guard windows.allSatisfy(isCovered), elsewhere.allSatisfy(isCoveredElsewhere),
+                  !(windows + elsewhere).contains(where: isFullScreen) else { continue }
+            let settledAt = [deactivatedAt[id], NSApp.isActive ? becameActiveAt : nil, tracker.lastSpaceChange]
                 .compactMap { $0 }.max() ?? .distantPast
             if now.timeIntervalSince(settledAt) < Self.settleDelay {
                 scheduleSync(after: Self.settleDelay - now.timeIntervalSince(settledAt) + 0.02)
@@ -554,12 +671,22 @@ final class CoverController {
     private func isCovered(_ window: TrackedWindow) -> Bool {
         guard let cover = covers[window.id], !cover.isRemoving, !cover.isDormant,
               cover.panel.isVisible, cover.panel.alphaValue > 0.99 else { return false }
-        return ScreenGeometry.nearlyEqual(ScreenGeometry.windowServerFrame(fromAppKit: cover.panel.frame),
-                                          window.bounds, tolerance: 2)
+        let panelID = CGWindowID(cover.panel.windowNumber)
+        guard let position = tracker.stackIndex[panelID], position < window.order,
+              let shown = tracker.ownBounds[panelID] else { return false }
+        return ScreenGeometry.nearlyEqual(shown, window.shown, tolerance: 2)
+    }
+
+    private func isCoveredElsewhere(_ window: TrackedWindow) -> Bool {
+        guard let cover = covers[window.id], !cover.isRemoving, !cover.isDormant,
+              let desktop = Desktops.one(holding: window.id) else { return false }
+        let panelID = CGWindowID(cover.panel.windowNumber)
+        return Desktops.isOrderedIn(panelID) && Desktops.all(holding: panelID).contains(desktop)
     }
 
     private func isFullScreen(_ window: TrackedWindow) -> Bool {
-        NSScreen.screens.contains { screen in
+        if Desktops.isAvailable { return Desktops.one(holding: window.id).map { Desktops.isFullScreen($0) } ?? false }
+        return NSScreen.screens.contains { screen in
             ScreenGeometry.nearlyEqual(ScreenGeometry.windowServerFrame(fromAppKit: screen.frame), window.bounds, tolerance: 2)
         }
     }
@@ -585,7 +712,7 @@ final class CoverController {
                 continue
             }
             let focused = id == focusedApp
-            let raised = focused || atLockScreen || isComingForward(id)
+            let raised = focused || atLockScreen || isComingForward(id) || id == awaitedApp
             let level: NSWindow.Level = raised ? .floating : .normal
             for cover in list {
                 let panel = cover.panel
@@ -593,8 +720,12 @@ final class CoverController {
                 if cover.isDragging { continue }
                 if panel.alphaValue != 1 { panel.alphaValue = 1 }
                 if !cover.isDormant && panel.level == level && panel.isVisible { continue }
-                guard cover.isDormant || panel.isOnActiveSpace else { continue }
-                cover.isDormant = false
+                let isWaking = cover.isDormant
+                if isWaking || !panel.isOnActiveSpace {
+                    cover.isDormant = false
+                    if let windowID = cover.windowID, joinDesktop(of: windowID, cover, at: level) { continue }
+                    guard isWaking else { continue }
+                }
                 panel.level = level
                 if focused {
                     panel.orderFrontRegardless()
@@ -770,12 +901,11 @@ final class CoverController {
         }
         guard !hasVisibleCover else { return }
 
-        let remembered = (lastFrames[id] ?? []).map(ScreenGeometry.appKitFrame(fromWindowServer:))
-        let onScreen = remembered.filter { frame in NSScreen.screens.contains { $0.frame.intersects(frame) } }
-        let frames = onScreen.isEmpty ? [Self.defaultPlaceholderFrame()] : Array(onScreen.prefix(4))
+        let remembered = isOnOtherDesktop(id) ? [] : (lastFrames[id] ?? []).map(ScreenGeometry.appKitFrame(fromWindowServer:))
+        let frames = remembered.filter { frame in NSScreen.screens.contains { $0.frame.intersects(frame) } }
 
         var list: [Cover] = []
-        for frame in frames {
+        for frame in frames.prefix(4) {
             let cover = makeCover(for: id)
             cover.expires = expires
             cover.panel.setFrame(frame, display: true)
@@ -784,10 +914,22 @@ final class CoverController {
             cover.panel.orderFrontRegardless()
             list.append(cover)
         }
-        placeholders[id] = list
+        placeholders[id] = list.isEmpty ? nil : list
         showNow()
         tracker.burst(2)
         scheduleSync(after: 2.05)
+    }
+
+    private func isOnOtherDesktop(_ id: String) -> Bool {
+        let hasCoverThere = covers.values.contains {
+            $0.bundleID == id && !$0.isRemoving && !$0.isDormant && $0.panel.isVisible && !$0.panel.isOnActiveSpace
+        }
+        if hasCoverThere { return true }
+        let remembered = lastFrames[id] ?? []
+        return tracker.hiddenWindows(of: Set(engine.pids(for: id))).contains { window in
+            (Desktops.isOrderedIn(window.id) || remembered.contains { ScreenGeometry.nearlyEqual($0, window.bounds, tolerance: 2) })
+                && Desktops.hidden(holding: window.id) != nil
+        }
     }
 
     private func takePlaceholder(for id: String, near bounds: CGRect) -> Cover? {
@@ -809,7 +951,7 @@ final class CoverController {
             return
         }
         guard id != focusedApp else { return }
-        let waiting = id == frontmostID || (windowsExpectedUntil[id] ?? .distantPast) > now
+        let waiting = id == frontmostID || isExpectingWindows(id)
         let remaining = list.filter { cover in
             if waiting && (cover.expires.map { $0 > now } ?? true) { return true }
             remove(cover, animated: true)
@@ -817,12 +959,6 @@ final class CoverController {
         }
         placeholders[id] = remaining.isEmpty ? nil : remaining
         if !remaining.isEmpty { scheduleSync(after: 0.5) }
-    }
-
-    private static func defaultPlaceholderFrame() -> NSRect {
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens.first
-        return screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
     }
 
     private static func distance(_ a: NSRect, _ b: NSRect) -> CGFloat {
@@ -867,7 +1003,20 @@ final class CoverController {
             raiseCovers(of: id)
             MissionControlWatcher.shared.checkNow()
             anticipateWindows(of: id)
-            focus(id, prompt: true)
+            let isElsewhere = isElsewhere(id)
+            if hasSomethingToCover(id) && !isElsewhere {
+                focus(id, prompt: true)
+            } else {
+                if isElsewhere {
+                    arrivalDeadline = Date().addingTimeInterval(0.5)
+                } else {
+                    expectWindows(of: id)
+                }
+                leaveFocus()
+                awaitedApp = id
+                tracker.burst(1)
+                sync()
+            }
         } else {
             leaveFocus()
             sync()
@@ -951,7 +1100,10 @@ final class CoverController {
     }
 
     private func expectWindows(of id: String) {
-        windowsExpectedUntil[id] = Date().addingTimeInterval(2)
+        let isLaunching = engine.runningApplications(for: id).contains { app in
+            app.launchDate.map { Date().timeIntervalSince($0) < 10 } ?? false
+        }
+        windowsExpectedUntil[id] = Date().addingTimeInterval(isLaunching ? 15 : 2)
     }
 
     private func appHidden(_ app: NSRunningApplication) {
@@ -1040,7 +1192,8 @@ final class CoverController {
         focusedApp = id
         tracker.burst(1)
 
-        if store.lockStyle(for: id) == .fullScreen {
+        let isArriving = isArriving(id)
+        if store.lockStyle(for: id) == .fullScreen && !isArriving {
             showCurtains(for: id)
         } else {
             removeCurtains(animated: false)
@@ -1051,12 +1204,31 @@ final class CoverController {
         keyCover(for: id)?.panel.makeKeyAndOrderFront(nil)
         models[id]?.refresh()
 
-        if prompt && store.settings.promptTouchIDAutomatically {
+        let promptsNow = prompt && store.settings.promptTouchIDAutomatically
+        promptsOnArrival = promptsNow && isArriving ? id : nil
+        if promptsNow && !isArriving {
             models[id]?.unlockWithBiometrics(automatic: true)
         } else {
             models[id]?.requestPasswordFocus()
         }
         engine.enteredOwnWindow(lockScreenOf: id)
+    }
+
+    private func isArriving(_ id: String) -> Bool {
+        keyCover(for: id).map { $0.panel.isVisible && !$0.panel.isOnActiveSpace } ?? false
+    }
+
+    private func arrived(at id: String) {
+        guard !isArriving(id) else { return }
+        if store.lockStyle(for: id) == .fullScreen {
+            if let curtain = curtains.first, !curtain.panel.isOnActiveSpace { removeCurtains(animated: false) }
+            showCurtains(for: id)
+        }
+        keyCover(for: id)?.panel.makeKey()
+        if promptsOnArrival == id {
+            promptsOnArrival = nil
+            models[id]?.unlockWithBiometrics(automatic: true)
+        }
     }
 
     private func leaveFocus() {
@@ -1249,9 +1421,7 @@ final class CoverController {
     private func spaceChanged() {
         tracker.burst(1.5)
         sync()
-        if let focusedApp {
-            keyCover(for: focusedApp)?.panel.makeKey()
-        }
+        if let focusedApp { arrived(at: focusedApp) }
     }
 
     private func screensChanged() {
@@ -1607,7 +1777,7 @@ final class CoverController {
             }
             return window.bounds
         }
-        guard !frames.isEmpty, lastFrames[id] != frames else { return }
+        guard !frames.isEmpty, lastFrames[id] != frames, !windows.contains(where: isFullScreen) else { return }
         lastFrames[id] = frames
         framesSaveWork?.cancel()
         let snapshot = lastFrames
