@@ -1,26 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// A borderless panel that sits over one window of a locked app.
-///
-/// It never activates FoxyLock by itself, but it can become key so the
-/// password field receives typing while the locked app gets none.
 final class CoverPanel: NSPanel {
-    /// Called for every click in the cover, before the click is handled.
     var onMouseDown: (() -> Void)?
-    /// Handles ⌘-shortcuts typed while the cover is key; return `true` when handled.
     var onKeyEquivalent: ((NSEvent) -> Bool)?
-    /// Whether the cover may take keyboard focus right now.
     var allowsKey: (() -> Bool)?
-    /// How much of the top of the cover works like a title bar: dragging it
-    /// moves the window, double-clicking it zooms. Zero turns that off.
     var titleBarHeight: CGFloat = 0
-    /// Called while the cover is dragged, with the frame it's being dragged to;
-    /// returns the frame to show, where the window actually went.
     var onDrag: ((NSRect) -> NSRect)?
     var onDragEnded: (() -> Void)?
     var onTitleBarDoubleClick: (() -> Void)?
-    /// The menu for a right-click.
     var contextMenu: (() -> NSMenu?)?
 
     init() {
@@ -42,7 +30,6 @@ final class CoverPanel: NSPanel {
         worksWhenModal = true
         animationBehavior = .none
         isExcludedFromWindowsMenu = true
-        // Join a full-screen app's Space, and stay out of ⌘` window cycling.
         collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
         level = .normal
     }
@@ -80,7 +67,6 @@ final class CoverPanel: NSPanel {
         guard titleBarHeight > 0, onDrag != nil, let content = contentView else { return false }
         let point = event.locationInWindow
         guard point.y >= frame.height - titleBarHeight else { return false }
-        // Buttons and fields in the strip still get their clicks.
         var view = content.hitTest(content.convert(point, from: nil))
         while let current = view {
             if current is NSControl || current is WindowControlsView { return false }
@@ -89,7 +75,6 @@ final class CoverPanel: NSPanel {
         return true
     }
 
-    /// Follows the pointer until the button comes up, like dragging a title bar.
     private func trackDrag() {
         let start = NSEvent.mouseLocation
         let origin = frame.origin
@@ -103,7 +88,6 @@ final class CoverPanel: NSPanel {
             moved = true
             var target = frame
             target.origin = NSPoint(x: origin.x + delta.x, y: origin.y + delta.y)
-            // Like any window, the top can't go under the menu bar.
             if let screen = NSScreen.screens.first(where: { NSMouseInRect(location, $0.frame, false) }) {
                 target.origin.y = min(target.origin.y, screen.visibleFrame.maxY - target.height)
             }
@@ -119,12 +103,9 @@ final class CoverPanel: NSPanel {
         return super.performKeyEquivalent(with: event)
     }
 
-    /// Esc does nothing on a lock screen.
     override func cancelOperation(_ sender: Any?) {}
 }
 
-/// The content of a cover: a blur (or solid fill) with rounded corners and
-/// the SwiftUI lock screen on top.
 final class CoverBackgroundView: NSView {
     private let effectView = NSVisualEffectView()
     private let tintView = NSView()
@@ -179,7 +160,6 @@ final class CoverBackgroundView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        // Layer colors don't follow Light and Dark mode on their own.
         refreshColors()
     }
 
@@ -208,8 +188,6 @@ final class CoverBackgroundView: NSView {
     }
 }
 
-/// Hosts the SwiftUI lock screen and accepts the first click even while the
-/// cover isn't key.
 final class CoverHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

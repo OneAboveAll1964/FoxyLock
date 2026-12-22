@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 
-/// The lock screen of one locked app, shared by all of the app's covers.
 final class UnlockModel: ObservableObject {
     let bundleID: String
 
@@ -12,17 +11,12 @@ final class UnlockModel: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var isChecking = false
     @Published private(set) var isPrompting = false
-    /// When the last Touch ID prompt closed.
     private(set) var promptEndedAt: Date?
-    /// Whether you closed it yourself, with Cancel or Use Password.
     private(set) var promptEndedByUser = false
-    /// Bumped on every failed attempt; drives the shake animation.
     @Published private(set) var failureCount = 0
-    /// Bumped to move keyboard focus into the password field.
     @Published private(set) var focusRequest = 0
     @Published private(set) var failedAttempts = 0
 
-    // Snapshot of what this Mac can do, refreshed whenever the lock screen shows.
     @Published private(set) var showsBiometricButton = false
     @Published private(set) var showsPasswordField = true
     @Published private(set) var biometricTitle = "Unlock with Touch ID"
@@ -52,13 +46,8 @@ final class UnlockModel: ObservableObject {
         updateBlocked()
     }
 
-    // MARK: Unlocking
-
-    /// Shows the Touch ID or Apple Watch prompt.
     func unlockWithBiometrics(automatic: Bool = false) {
         guard !isPrompting, !isChecking else { return }
-        // You just closed the prompt: it doesn't open again by itself as the
-        // lock screen takes the front back.
         if automatic, promptEndedByUser, let ended = promptEndedAt, Date().timeIntervalSince(ended) < 2 {
             requestPasswordFocus()
             return
@@ -97,13 +86,11 @@ final class UnlockModel: ObservableObject {
         }
     }
 
-    /// Dismisses a Touch ID prompt that is still showing.
     func cancelPrompt() {
         guard isPrompting else { return }
         authenticator.cancel()
     }
 
-    /// Shows a note under the password field.
     func show(_ text: String) {
         message = text
     }
@@ -149,8 +136,6 @@ final class UnlockModel: ObservableObject {
         }
         Log.auth.notice("Failed attempt to unlock \(self.bundleID, privacy: .public)")
     }
-
-    // MARK: Waiting after too many attempts
 
     private func updateBlocked() {
         let blocked = authenticator.throttle.isBlocked

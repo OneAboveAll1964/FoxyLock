@@ -1,15 +1,10 @@
 import SwiftUI
 
-/// How much of the lock screen fits on one cover.
 final class CoverLayout: ObservableObject {
     enum Kind: Equatable {
-        /// Icon, title, Touch ID button and password field.
         case full
-        /// Icon and name only, for small windows.
         case compact
-        /// Just a lock, for tiny windows.
         case badge
-        /// Blur only (extra screens in Cover Screen style).
         case blank
     }
 
@@ -32,7 +27,6 @@ final class CoverLayout: ObservableObject {
     }
 }
 
-/// The SwiftUI content of a cover.
 struct CoverView: View {
     @ObservedObject var model: UnlockModel
     @ObservedObject var layout: CoverLayout
@@ -62,8 +56,6 @@ struct CoverView: View {
         .contentShape(Rectangle())
     }
 }
-
-// MARK: - Full lock screen
 
 private struct UnlockCard: View {
     @ObservedObject var model: UnlockModel
@@ -182,8 +174,6 @@ private struct PasswordField: View {
     }
 }
 
-// MARK: - Small windows
-
 private struct CompactLock: View {
     @ObservedObject var model: UnlockModel
     let showsIcon: Bool
@@ -211,9 +201,6 @@ private struct CompactLock: View {
     }
 }
 
-// MARK: - Pieces
-
-/// An app icon with a small lock badge.
 struct LockedAppIcon: View {
     let icon: NSImage
     var size: CGFloat
@@ -236,7 +223,6 @@ struct LockedAppIcon: View {
     }
 }
 
-/// Shakes horizontally once each time `progress` grows by one.
 struct ShakeEffect: GeometryEffect {
     var progress: CGFloat
 
@@ -251,7 +237,6 @@ struct ShakeEffect: GeometryEffect {
 }
 
 extension View {
-    /// The prominent button style of the running macOS version.
     @ViewBuilder
     func prominentStyle() -> some View {
         if #available(macOS 26.0, *) {
@@ -263,7 +248,6 @@ extension View {
 }
 
 extension LockReason {
-    /// A short line for the lock screen.
     var coverCaption: String {
         switch self {
         case .launched: return "Locked since it opened"

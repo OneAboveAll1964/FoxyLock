@@ -1,11 +1,7 @@
 import AppKit
 
-/// The close, minimize and zoom buttons of a lock screen. macOS draws them,
-/// so they look and behave like the buttons of any window, symbols on
-/// hover included.
 final class WindowControlsView: NSView {
     static let buttonSize: CGFloat = 14
-    /// Where macOS puts the buttons of a window with a toolbar.
     static let standardOffset = CGPoint(x: 19, y: 19)
 
     var onClose: (() -> Void)?
@@ -46,7 +42,6 @@ final class WindowControlsView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// Greys out the buttons the window itself has turned off.
     func setEnabled(close: Bool, zoom: Bool) {
         buttons[safe: 0]?.isEnabled = close
         buttons[safe: 2]?.isEnabled = zoom
@@ -62,7 +57,6 @@ final class WindowControlsView: NSView {
     override func mouseEntered(with event: NSEvent) { isHovering = true }
     override func mouseExited(with event: NSEvent) { isHovering = false }
 
-    /// Window buttons ask their superview whether to show their symbols.
     @objc func _mouseInGroup(_ button: NSButton) -> Bool { isHovering }
 
     @objc private func pressed(_ sender: NSButton) {
@@ -78,7 +72,6 @@ private extension Array {
     subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
 
-/// A menu item that runs a closure.
 final class ActionMenuItem: NSMenuItem {
     private let handler: () -> Void
 
