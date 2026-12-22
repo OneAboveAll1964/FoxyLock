@@ -962,6 +962,14 @@ final class CoverController {
     private func appActivated(_ app: NSRunningApplication) {
         let cameFrom = lastActivatedID
         lastActivatedID = app.bundleIdentifier
+        // macOS can report the app you left as inactive only after the one you
+        // switched to: it counts as in the background from now, so it isn't
+        // hidden before it has noticed.
+        let now = Date()
+        for previous in Set([cameFrom, frontmostID].compactMap { $0 })
+        where previous != app.bundleIdentifier && engine.runningPIDs[previous] != nil {
+            deactivatedAt[previous] = now
+        }
         let promptFrame = clickedPromptFrame
         clickedPromptFrame = nil
         if let id = app.bundleIdentifier, Self.promptAgents.contains(id) {
