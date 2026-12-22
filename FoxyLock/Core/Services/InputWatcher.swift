@@ -12,6 +12,7 @@ final class InputWatcher {
     private var heldButtons = 0
     private var lastClickElsewhere: (location: CGPoint, time: TimeInterval)?
     private var dockWindowsAtCommand: Int?
+    private var switcherShownAt: TimeInterval?
     private var tappedCommandAt: TimeInterval = 0
 
     private static let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
@@ -53,8 +54,7 @@ final class InputWatcher {
 
     var justTappedCommand: Bool {
         if now - tappedCommandAt < 0.3 { return true }
-        guard NSEvent.modifierFlags.isDisjoint(with: Self.shortcutKeys) else { return false }
-        return sawNoSwitcher
+        return NSEvent.modifierFlags.isDisjoint(with: Self.shortcutKeys) && isQuickTap
     }
 
     func clickElsewhere(within seconds: TimeInterval) -> CGPoint? {
@@ -93,15 +93,30 @@ final class InputWatcher {
         if leftAt > 0 || !keys.subtracting(heldKeys).isEmpty { leftAt = now }
         if keys == .command, heldKeys.isEmpty {
             dockWindowsAtCommand = Self.dockWindowCount()
+            switcherShownAt = nil
+            watchForSwitcher()
         } else {
-            if keys.isEmpty, sawNoSwitcher { tappedCommandAt = now }
+            if keys.isEmpty, isQuickTap { tappedCommandAt = now }
             dockWindowsAtCommand = nil
         }
         heldKeys = keys
     }
 
-    private var sawNoSwitcher: Bool {
-        dockWindowsAtCommand.map { Self.dockWindowCount() <= $0 } ?? false
+    private var isQuickTap: Bool {
+        guard dockWindowsAtCommand != nil else { return false }
+        return switcherShownAt.map { now - $0 < 0.5 } ?? true
+    }
+
+    private func watchForSwitcher() {
+        guard let before = dockWindowsAtCommand, switcherShownAt == nil,
+              NSEvent.modifierFlags.contains(.command) else { return }
+        if Self.dockWindowCount() > before {
+            switcherShownAt = now
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            MainActor.assumeIsolated { self?.watchForSwitcher() }
+        }
     }
 
     private func noteClickElsewhere(_ event: NSEvent) {
